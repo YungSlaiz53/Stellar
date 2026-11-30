@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
+  BarChart3,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
@@ -9,18 +12,28 @@ import {
   Scale,
   ShieldAlert,
   ShieldCheck,
+  Store,
   UserCheck,
   Users,
   Wallet,
   XCircle,
 } from 'lucide-react';
 import {
+  AcademyCategory,
+  AcademyLesson,
   AcceptanceFeeRecord,
   AdminAuditLog,
+  BitcoinMerchant,
+  BitcoinNetworkStatus,
+  BitcoinTransactionRecord,
+  BitcoinWalletRecord,
   DisputeRecord,
   FarmerProfile,
+  MarketplaceOrder,
+  MerchantInfoReport,
   OrganisationProfile,
   PlatformUser,
+  ProduceListing,
   ProfileVerificationStatus,
   SponsorFundingAgreement,
   SponsorOffer,
@@ -42,6 +55,8 @@ import {
   WorkerRequest,
 } from '../types/farmfund';
 import { computeSeparatedPlatformMetrics } from '../utils/farmfundLogic';
+import { apiJson } from '../utils/apiClient';
+import { BitcoinImpactDashboard } from './BitcoinImpactDashboard';
 
 export type AdminTab =
   | 'Verification & Users'
@@ -52,7 +67,10 @@ export type AdminTab =
   | 'Supervision Oversight'
   | 'Worker Payment Records'
   | 'Disputes & Audit Logs'
-  | 'Stellar Wallets & Escrows';
+  | 'Bitcoin Wallets & Archive'
+  | 'Bitcoin Academy CMS'
+  | 'Merchants & Produce'
+  | 'Community Impact';
 
 interface AdminDashboardProps {
   adminUser: PlatformUser;
@@ -77,6 +95,12 @@ interface AdminDashboardProps {
   acceptanceFees: AcceptanceFeeRecord[];
   disputes: DisputeRecord[];
   adminAuditLogs: AdminAuditLog[];
+  academyLessons?: AcademyLesson[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  merchants?: BitcoinMerchant[];
+  merchantReports?: MerchantInfoReport[];
+  onRefreshSnapshot?: () => Promise<void>;
   onReviewSponsorAgreement: (agreement: SponsorFundingAgreement) => void;
   onVerifyUser: (
     targetUserId: string,
@@ -110,6 +134,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   acceptanceFees,
   disputes,
   adminAuditLogs,
+  academyLessons = [],
+  produceListings = [],
+  marketplaceOrders = [],
+  merchants = [],
+  merchantReports = [],
+  onRefreshSnapshot,
   onReviewSponsorAgreement,
   onVerifyUser,
   onResolveDispute,
@@ -121,41 +151,152 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
 
-  const [stellarWallets, setStellarWallets] = useState<UserWallet[]>([]);
-  const [stellarTxs, setStellarTxs] = useState<WalletTransaction[]>([]);
-  const [supportEscrows, setSupportEscrows] = useState<SupportFundingAgreementRecord[]>([]);
-  const [workerEscrows, setWorkerEscrows] = useState<WorkerPaymentAgreementRecord[]>([]);
+  const [btcWallets, setBtcWallets] = useState<BitcoinWalletRecord[]>([]);
+  const [btcTxs, setBtcTxs] = useState<BitcoinTransactionRecord[]>([]);
+  const [networkStatus, setNetworkStatus] = useState<BitcoinNetworkStatus | null>(null);
   const [auditLogs, setAuditLogs] = useState<WalletAuditLog[]>([]);
-  const [loadingStellar, setLoadingStellar] = useState<boolean>(false);
+  const [historicalStellar, setHistoricalStellar] = useState<{
+    migratedAt?: string;
+    wallets: UserWallet[];
+    transactions: WalletTransaction[];
+    supportEscrows: SupportFundingAgreementRecord[];
+    workerEscrows: WorkerPaymentAgreementRecord[];
+  } | null>(null);
+  const [loadingBitcoin, setLoadingBitcoin] = useState<boolean>(false);
 
-  const loadStellarAdminOverview = async () => {
-    setLoadingStellar(true);
+  // Academy CMS State
+  const [academyStats, setAcademyStats] = useState<{
+    totalLessons: number;
+    publishedLessons: number;
+    uniqueLearners: number;
+    totalCompletions: number;
+  } | null>(null);
+  const [newLessonTitleEn, setNewLessonTitleEn] = useState('');
+  const [newLessonTitleHa, setNewLessonTitleHa] = useState('');
+  const [newLessonCategory, setNewLessonCategory] = useState<AcademyCategory>('Bitcoin Basics');
+  const [newLessonSummaryEn, setNewLessonSummaryEn] = useState('');
+  const [newLessonSummaryHa, setNewLessonSummaryHa] = useState('');
+  const [cmsBusy, setCmsBusy] = useState(false);
+
+  const loadBitcoinAdminOverview = async () => {
+    setLoadingBitcoin(true);
     try {
-      const res = await fetch('/api/stellar/admin/overview');
-      if (res.ok) {
-        const data = (await res.json()) as {
+      const data = await apiJson<{
+        networkStatus: BitcoinNetworkStatus;
+        wallets: BitcoinWalletRecord[];
+        transactions: BitcoinTransactionRecord[];
+        auditLogs: WalletAuditLog[];
+        historicalStellarRecords?: {
+          migratedAt?: string;
           wallets: UserWallet[];
           transactions: WalletTransaction[];
           supportEscrows: SupportFundingAgreementRecord[];
           workerEscrows: WorkerPaymentAgreementRecord[];
-          auditLogs: WalletAuditLog[];
         };
-        setStellarWallets(data.wallets || []);
-        setStellarTxs(data.transactions || []);
-        setSupportEscrows(data.supportEscrows || []);
-        setWorkerEscrows(data.workerEscrows || []);
-        setAuditLogs(data.auditLogs || []);
-      }
+      }>('/api/bitcoin/admin/overview');
+      setNetworkStatus(data.networkStatus || null);
+      setBtcWallets(data.wallets || []);
+      setBtcTxs(data.transactions || []);
+      setAuditLogs(data.auditLogs || []);
+      setHistoricalStellar(data.historicalStellarRecords || null);
     } catch {
-      // Non-fatal if offline
+      // Non-fatal if offline or not ready
     } finally {
-      setLoadingStellar(false);
+      setLoadingBitcoin(false);
+    }
+  };
+
+  const loadAcademyStats = async () => {
+    try {
+      const stats = await apiJson<{
+        totalLessons: number;
+        publishedLessons: number;
+        uniqueLearners: number;
+        totalCompletions: number;
+      }>('/api/academy/admin/stats');
+      setAcademyStats(stats);
+    } catch {
+      // Non-fatal
     }
   };
 
   useEffect(() => {
-    void loadStellarAdminOverview();
+    void loadBitcoinAdminOverview();
+    if (activeTab === 'Bitcoin Academy CMS') {
+      void loadAcademyStats();
+    }
   }, [activeTab]);
+
+  const handleToggleLessonPublish = async (lesson: AcademyLesson) => {
+    setCmsBusy(true);
+    setAdminStatusMsg(null);
+    try {
+      await apiJson(`/api/academy/admin/lessons/${encodeURIComponent(lesson.id)}/publish`, {
+        method: 'PATCH',
+        body: JSON.stringify({ published: !lesson.published }),
+      });
+      setAdminStatusMsg(
+        `Lesson "${lesson.titleEn}" ${lesson.published ? 'unpublished' : 'published'}.`
+      );
+      if (onRefreshSnapshot) await onRefreshSnapshot();
+      await loadAcademyStats();
+    } catch (err: unknown) {
+      setAdminStatusMsg(err instanceof Error ? err.message : 'Unable to update lesson status.');
+    } finally {
+      setCmsBusy(false);
+    }
+  };
+
+  const handleCreateLesson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newLessonTitleEn.trim() || !newLessonSummaryEn.trim()) return;
+    setCmsBusy(true);
+    setAdminStatusMsg(null);
+    try {
+      await apiJson('/api/academy/admin/lessons', {
+        method: 'POST',
+        body: JSON.stringify({
+          titleEn: newLessonTitleEn.trim(),
+          titleHa: (newLessonTitleHa || newLessonTitleEn).trim(),
+          category: newLessonCategory,
+          summaryEn: newLessonSummaryEn.trim(),
+          summaryHa: (newLessonSummaryHa || newLessonSummaryEn).trim(),
+          published: true,
+        }),
+      });
+      setNewLessonTitleEn('');
+      setNewLessonTitleHa('');
+      setNewLessonSummaryEn('');
+      setNewLessonSummaryHa('');
+      setAdminStatusMsg('New bilingual Academy lesson created and published.');
+      if (onRefreshSnapshot) await onRefreshSnapshot();
+      await loadAcademyStats();
+    } catch (err: unknown) {
+      setAdminStatusMsg(err instanceof Error ? err.message : 'Unable to create lesson.');
+    } finally {
+      setCmsBusy(false);
+    }
+  };
+
+  const handleVerifyMerchant = async (
+    merchantId: string,
+    status: ProfileVerificationStatus
+  ) => {
+    setBusyUserId(merchantId);
+    setAdminStatusMsg(null);
+    try {
+      await apiJson(`/api/merchants/${encodeURIComponent(merchantId)}/verify`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      setAdminStatusMsg(`Updated Bitcoin merchant status to "${status}".`);
+      if (onRefreshSnapshot) await onRefreshSnapshot();
+    } catch (err: unknown) {
+      setAdminStatusMsg(err instanceof Error ? err.message : 'Unable to verify merchant.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
 
   const metrics = computeSeparatedPlatformMetrics({
     supportRequests,
@@ -281,27 +422,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="rounded-2xl border border-emerald-900/15 bg-[#EAF6EC] p-6">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[#116B32]">
-                Stellar Testnet Wallets &amp; Escrows (Read-Only)
+                Bitcoin &amp; Lightning Infrastructure (Read-Only)
               </span>
               <Wallet className="h-4 w-4 text-[#159B42]" />
             </div>
             <div className="mt-3 grid grid-cols-3 gap-4">
               <div>
-                <p className="text-xs text-[#718071]">Wallets</p>
+                <p className="text-xs text-[#718071]">BTC Wallets</p>
                 <p className="mt-0.5 font-mono text-xl font-bold text-[#243629] tabular-nums">
-                  {stellarWallets.length}
+                  {btcWallets.length}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#718071]">Verified Txs</p>
+                <p className="text-xs text-[#718071]">BTC Txs</p>
                 <p className="mt-0.5 font-mono text-xl font-bold text-[#116B32] tabular-nums">
-                  {stellarTxs.length}
+                  {btcTxs.length}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#718071]">Active Escrows</p>
-                <p className="mt-0.5 font-mono text-xl font-bold text-[#243629] tabular-nums">
-                  {supportEscrows.length + workerEscrows.length}
+                <p className="text-xs text-[#718071]">Network</p>
+                <p className="mt-0.5 font-mono text-sm font-bold uppercase text-[#243629]">
+                  {networkStatus?.network || 'testnet'}
                 </p>
               </div>
             </div>
@@ -323,7 +464,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               'Supervision Oversight',
               'Worker Payment Records',
               'Disputes & Audit Logs',
-              'Stellar Wallets & Escrows',
+              'Bitcoin Wallets & Archive',
+              'Bitcoin Academy CMS',
+              'Merchants & Produce',
+              'Community Impact',
             ] as AdminTab[]
           ).map((tab) => (
             <button
@@ -897,7 +1041,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <th className="py-2 pr-3">Obligor</th>
                         <th className="py-2 px-3">Beneficiary</th>
                         <th className="py-2 px-3">Agreement</th>
-                        <th className="py-2 px-3 text-right">Bond (USDC)</th>
+                        <th className="py-2 px-3 text-right">Bond (Sats / ₦)</th>
                         <th className="py-2 pl-3">Status</th>
                       </tr>
                     </thead>
@@ -909,8 +1053,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </td>
                           <td className="py-2 px-3 text-[#718071]">{fee.beneficiaryName}</td>
                           <td className="py-2 px-3 text-[#718071]">{fee.agreementTitle}</td>
-                          <td className="py-2 px-3 text-right font-mono font-bold text-[#116B32]">
-                            {fee.feeAmountUsdc.toFixed(2)} USDC
+                          <td className="py-2 px-3 text-right font-mono font-bold text-[#116B32] tabular-nums">
+                            {(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats (₦
+                            {fee.feeAmountNaira.toLocaleString('en-NG')})
                           </td>
                           <td className="py-2 pl-3 font-mono font-bold">{fee.status}</td>
                         </tr>
@@ -994,8 +1139,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* 9. STELLAR WALLETS & ESCROWS MONITORING */}
-        {activeTab === 'Stellar Wallets & Escrows' && (
+        {/* 9. BITCOIN WALLETS & HISTORICAL STELLAR ARCHIVE */}
+        {activeTab === 'Bitcoin Wallets & Archive' && (
           <div className="space-y-6">
             <div className="rounded-2xl border border-slate-200 bg-white p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -1003,21 +1148,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <ShieldCheck className="h-5 w-5 text-[#159B42]" />
                   <div>
                     <h3 className="text-lg font-bold text-[#243629]">
-                      Stellar Testnet Wallet &amp; Soroban Escrow Monitoring
+                      Bitcoin &amp; Lightning Wallet Monitoring ({networkStatus?.network || 'testnet'})
                     </h3>
                     <p className="text-xs text-[#718071]">
                       Read-only compliance &amp; ledger audit view. Private keys are never
-                      accessible to Administrators.
+                      accessible to Administrators and Admin accounts cannot execute transfers.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => void loadStellarAdminOverview()}
+                  onClick={() => void loadBitcoinAdminOverview()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#243629] hover:bg-[#F5F8F3]"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loadingStellar ? 'animate-spin' : ''}`} />
-                  <span>Refresh Ledger Data</span>
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingBitcoin ? 'animate-spin' : ''}`} />
+                  <span>Refresh Bitcoin Ledger</span>
                 </button>
               </div>
 
@@ -1027,39 +1172,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <tr className="border-b border-slate-200 text-[#718071]">
                       <th className="py-2 pr-3">User / Organisation</th>
                       <th className="py-2 px-3">Role</th>
-                      <th className="py-2 px-3">Stellar Address</th>
-                      <th className="py-2 px-3 text-right">USDC Balance</th>
-                      <th className="py-2 px-3 text-right">XLM Balance</th>
+                      <th className="py-2 px-3">Custody Mode</th>
+                      <th className="py-2 px-3">Bitcoin Address</th>
+                      <th className="py-2 px-3 text-right">Confirmed (Sats)</th>
                       <th className="py-2 pl-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {stellarWallets.map((w) => (
+                    {btcWallets.map((w) => (
                       <tr key={w.walletId}>
                         <td className="py-2.5 pr-3 font-semibold">{w.displayName || w.userId}</td>
                         <td className="py-2.5 px-3 text-[#718071]">{w.role}</td>
+                        <td className="py-2.5 px-3 text-[#718071]">{w.walletType}</td>
                         <td className="py-2.5 px-3 font-mono text-[11px]">
-                          <a
-                            href={`https://stellar.expert/explorer/testnet/account/${w.walletAddress}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[#159B42] hover:underline"
-                          >
-                            <span>
-                              {w.walletAddress.slice(0, 10)}...{w.walletAddress.slice(-6)}
-                            </span>
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
+                          {w.walletAddress ? (
+                            <a
+                              href={
+                                w.network === 'mainnet'
+                                  ? `https://mempool.space/address/${w.walletAddress}`
+                                  : `https://mempool.space/testnet/address/${w.walletAddress}`
+                              }
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[#159B42] hover:underline"
+                            >
+                              <span>
+                                {w.walletAddress.slice(0, 12)}...{w.walletAddress.slice(-6)}
+                              </span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : (
+                            <span className="text-[#718071]">Not Connected</span>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold">
-                          {w.availableUsdcBalance || '0.00'} USDC
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-[#718071]">
-                          {w.xlmBalance || '0.00'} XLM
+                        <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums">
+                          {w.confirmedSats.toLocaleString('en-US')} sats
                         </td>
                         <td className="py-2.5 pl-3">
                           <span className="rounded-md bg-[#EAF6EC] px-2 py-0.5 font-bold text-[#116B32]">
-                            {w.status}
+                            {w.connectionStatus}
                           </span>
                         </td>
                       </tr>
@@ -1071,7 +1222,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="rounded-2xl border border-slate-200 bg-white p-6">
               <h4 className="text-sm font-bold text-[#243629]">
-                Immutable Wallet &amp; Escrow Security Audit Logs ({auditLogs.length})
+                Bitcoin Transaction &amp; Security Audit Logs ({auditLogs.length})
               </h4>
               <div className="mt-3 max-h-72 overflow-y-auto divide-y divide-slate-100 text-xs">
                 {auditLogs.map((log) => (
@@ -1088,8 +1239,226 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ))}
               </div>
             </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="flex items-center gap-2">
+                <Archive className="h-4 w-4 text-[#718071]" />
+                <h4 className="text-sm font-bold text-[#243629]">
+                  Historical Stellar / Soroban Audit Archive (Read-Only Migration Record)
+                </h4>
+              </div>
+              <p className="mt-1 text-xs text-[#718071]">
+                Preserved pre-migration Stellar records: {historicalStellar?.wallets.length || 0} legacy wallets ·{' '}
+                {historicalStellar?.transactions.length || 0} legacy transactions ·{' '}
+                {(historicalStellar?.supportEscrows.length || 0) +
+                  (historicalStellar?.workerEscrows.length || 0)}{' '}
+                legacy escrows. All Stellar payment and activation endpoints are permanently retired (410 Gone).
+              </p>
+            </div>
           </div>
         )}
+
+        {/* 10. BITCOIN ACADEMY CMS (EN / HAUSA) */}
+        {activeTab === 'Bitcoin Academy CMS' && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-5 w-5 text-[#159B42]" />
+                  <div>
+                    <h3 className="text-lg font-bold text-[#243629]">
+                      Bitcoin Academy Bilingual Curriculum Manager (English &amp; Hausa)
+                    </h3>
+                    <p className="text-xs text-[#718071]">
+                      Publish, unpublish, or add low-bandwidth lessons and track verified learner completions.
+                    </p>
+                  </div>
+                </div>
+                {academyStats && (
+                  <div className="flex gap-4 text-xs">
+                    <span>
+                      Lessons: <strong className="font-mono">{academyStats.publishedLessons}/{academyStats.totalLessons}</strong>
+                    </span>
+                    <span>
+                      Learners: <strong className="font-mono">{academyStats.uniqueLearners}</strong>
+                    </span>
+                    <span>
+                      Completions: <strong className="font-mono text-[#116B32]">{academyStats.totalCompletions}</strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleCreateLesson} className="mt-4 grid grid-cols-1 gap-3 rounded-xl bg-[#F5F8F3] p-4 text-xs sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={newLessonTitleEn}
+                  onChange={(e) => setNewLessonTitleEn(e.target.value)}
+                  placeholder="Lesson Title (English) *"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                />
+                <input
+                  type="text"
+                  value={newLessonTitleHa}
+                  onChange={(e) => setNewLessonTitleHa(e.target.value)}
+                  placeholder="Lesson Title (Hausa)"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                />
+                <select
+                  value={newLessonCategory}
+                  onChange={(e) => setNewLessonCategory(e.target.value as AcademyCategory)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                >
+                  <option value="Bitcoin Basics">Bitcoin Basics</option>
+                  <option value="Wallets & Keys">Wallets &amp; Keys</option>
+                  <option value="Lightning & Payments">Lightning &amp; Payments</option>
+                  <option value="Safety & Pricing">Safety &amp; Pricing</option>
+                  <option value="Agriculture & Commerce">Agriculture &amp; Commerce</option>
+                </select>
+                <input
+                  type="text"
+                  value={newLessonSummaryEn}
+                  onChange={(e) => setNewLessonSummaryEn(e.target.value)}
+                  placeholder="English summary *"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                />
+                <input
+                  type="text"
+                  value={newLessonSummaryHa}
+                  onChange={(e) => setNewLessonSummaryHa(e.target.value)}
+                  placeholder="Hausa summary"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 sm:col-span-2"
+                />
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={cmsBusy || !newLessonTitleEn.trim() || !newLessonSummaryEn.trim()}
+                    className="rounded-lg bg-[#159B42] px-4 py-2 font-bold text-white hover:bg-[#116B32] disabled:opacity-50"
+                  >
+                    Create &amp; Publish Bilingual Lesson
+                  </button>
+                </div>
+              </form>
+
+              <div className="mt-4 space-y-2.5 text-xs">
+                {academyLessons.map((lesson) => (
+                  <div
+                    key={lesson.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5"
+                  >
+                    <div>
+                      <p className="font-bold text-[#243629]">
+                        #{lesson.order} · {lesson.titleEn} / <span className="text-[#116B32]">{lesson.titleHa}</span>
+                      </p>
+                      <p className="mt-0.5 text-[#718071]">
+                        {lesson.category} · {lesson.estimatedMinutes} min · {lesson.summaryEn}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cmsBusy}
+                      onClick={() => void handleToggleLessonPublish(lesson)}
+                      className={`rounded-lg px-3 py-1.5 font-bold ${
+                        lesson.published
+                          ? 'border border-amber-300 bg-amber-50 text-amber-900'
+                          : 'bg-[#159B42] text-white'
+                      }`}
+                    >
+                      {lesson.published ? 'Unpublish' : 'Publish'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 11. BITCOIN MERCHANTS & PRODUCE MARKETPLACE OVERSIGHT */}
+        {activeTab === 'Merchants & Produce' && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                <Store className="h-5 w-5 text-[#159B42]" />
+                <h3 className="text-lg font-bold text-[#243629]">
+                  Bitcoin Merchant Verification Queue ({merchants.length})
+                </h3>
+              </div>
+              <div className="mt-4 space-y-3 text-xs">
+                {merchants.map((m) => (
+                  <div
+                    key={m.merchantId}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"
+                  >
+                    <div>
+                      <p className="font-bold text-[#243629]">
+                        {m.businessName} · <span className="text-[#116B32]">{m.category}</span>
+                      </p>
+                      <p className="mt-0.5 text-[#718071]">
+                        {m.location} · Contact: {m.contact} · BTC: {m.bitcoinAddress.slice(0, 14)}... ·
+                        Status: <strong>{m.verificationStatus}</strong> · Reports: {m.reportedIssuesCount}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busyUserId === m.merchantId || m.verificationStatus === 'Verified'}
+                        onClick={() => void handleVerifyMerchant(m.merchantId, 'Verified')}
+                        className="rounded-lg bg-[#159B42] px-3 py-1.5 font-bold text-white disabled:opacity-50"
+                      >
+                        {m.verificationStatus === 'Verified' ? 'Verified ✓' : 'Verify Merchant'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyUserId === m.merchantId}
+                        onClick={() => void handleVerifyMerchant(m.merchantId, 'Rejected')}
+                        className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 font-bold text-red-800"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {merchantReports.length > 0 && (
+                <div className="mt-5 border-t border-slate-100 pt-4 text-xs">
+                  <h4 className="font-bold text-[#243629]">
+                    Flagged Merchant Issues ({merchantReports.length})
+                  </h4>
+                  <div className="mt-2 space-y-2">
+                    {merchantReports.map((rep) => (
+                      <div key={rep.id} className="rounded-lg bg-amber-50 p-3 text-amber-950">
+                        <strong>{rep.reporterName}:</strong> {rep.reason} ({rep.status})
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <h3 className="text-base font-bold text-[#243629]">
+                Produce Marketplace Listings ({produceListings.length}) &amp; Bitcoin Orders ({marketplaceOrders.length})
+              </h3>
+              <div className="mt-3 grid grid-cols-1 gap-3 text-xs md:grid-cols-2">
+                {marketplaceOrders.map((ord) => (
+                  <div key={ord.orderId} className="rounded-xl border border-slate-200 p-3.5">
+                    <p className="font-bold text-[#243629]">
+                      {ord.buyerName} → {ord.farmerName}
+                    </p>
+                    <p className="mt-0.5 text-[#718071]">
+                      {ord.totalSats.toLocaleString('en-US')} sats (₦
+                      {ord.totalNgnReference.toLocaleString('en-NG')}) · Pay: {ord.paymentStatus} ·
+                      Delivery: {ord.deliveryStatus}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 12. COMMUNITY BITCOIN IMPACT DASHBOARD */}
+        {activeTab === 'Community Impact' && <BitcoinImpactDashboard />}
       </main>
     </div>
   );

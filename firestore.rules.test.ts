@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const rulesText = fs.readFileSync(new URL('./firestore.rules', import.meta.url), 'utf8');
 
-test('Phase 0-6 Hardened Firestore Rules Verification (Four-Role, Supervision, Verification, and Stellar Wallet Security)', () => {
+test('Phase 0-6 Hardened Firestore Rules Verification (Bitcoin Ecosystem, Five-Role, Supervision, Verification & Archive Security)', () => {
   // 1. Global Default-Deny Safety Net
   assert.match(rulesText, /match \/\{document=\*\*\} \{\s*allow read, write: if false;\s*\}/);
 
@@ -36,9 +36,10 @@ test('Phase 0-6 Hardened Firestore Rules Verification (Four-Role, Supervision, V
   assert.match(rulesText, /incoming\(\)\.role in \['Worker', 'Farmer', 'Sponsor', 'Supervisor'\]/);
   assert.match(rulesText, /!userHasRole\('Admin'\)/);
 
-  // 8. Stellar public key regex guard, no fake Verified transactions from client, and Acceptance Fee terminal lock
-  assert.match(rulesText, /addr\.matches\('\^G\[A-Z2-7\]\{55\}\$'\)/);
-  assert.match(rulesText, /incoming\(\)\.status == 'Pending Verification'/);
+  // 8. Bitcoin address Bech32/Base58 validation, no client-spoofed confirmed txs or impact records, Acceptance Fee terminal lock
+  assert.match(rulesText, /\^\(bc1\|tb1\)\[a-zA-HJ-NP-Z0-9\]\{14,86\}\$/);
+  assert.match(rulesText, /incoming\(\)\.paymentStatus in \['Draft', 'Pending Payment'\]/);
+  assert.match(rulesText, /incoming\(\)\.verifiedByBackend == false/);
   assert.match(rulesText, /!\(existing\(\)\.status in \['Refunded', 'Forfeited \(Absconded\)'\]\)/);
 
   // 9. Every collection in blueprint is covered by an explicit match block
@@ -78,6 +79,16 @@ test('Phase 0-6 Hardened Firestore Rules Verification (Four-Role, Supervision, V
     'walletActivationRecords',
     'walletAuditLogs',
     'acceptanceFees',
+    'bitcoinWallets',
+    'bitcoinTransactions',
+    'bitcoinMerchants',
+    'merchantReports',
+    'merchantPaymentRequests',
+    'academyLessons',
+    'academyProgress',
+    'produceListings',
+    'marketplaceOrders',
+    'impactRecords',
   ];
   for (const col of requiredCollections) {
     assert.ok(rulesText.includes(`match /${col}/`), `Missing collection match block for ${col}`);

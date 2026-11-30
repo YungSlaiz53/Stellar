@@ -1,8 +1,23 @@
 import React from 'react';
-import { Bell, LayoutDashboard, LogOut, MessageSquare, User } from 'lucide-react';
+import {
+  Bell,
+  BookOpen,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  ShoppingBag,
+  Store,
+  User,
+} from 'lucide-react';
 import type { PublicUserRole, SponsorType } from '../types/farmfund';
 
-export type PrimaryRoleTab = 'Dashboard' | 'Messages' | 'Profile';
+export type PrimaryRoleTab =
+  | 'Dashboard'
+  | 'Academy'
+  | 'Marketplace'
+  | 'Merchants'
+  | 'Messages'
+  | 'Profile';
 
 interface RoleDashboardShellProps {
   role: PublicUserRole;
@@ -34,15 +49,18 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
 
   const navItems: { tab: PrimaryRoleTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { tab: 'Dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { tab: 'Academy', label: 'Academy', icon: BookOpen },
+    { tab: 'Marketplace', label: 'Produce', icon: ShoppingBag },
+    { tab: 'Merchants', label: 'Merchants', icon: Store },
     { tab: 'Messages', label: 'Messages', icon: MessageSquare },
     { tab: 'Profile', label: 'Profile', icon: User },
   ];
 
   return (
     <div className="min-h-screen bg-[#F5F8F3] pb-20 text-[#243629]">
-      {/* Strictly 3-Zone Header with ONLY Dashboard, Messages, Profile */}
+      {/* Strictly 3-Zone Header: Wordmark · Clean Text Nav Links · Action Group */}
       <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5 shrink-0">
             <a
               href="#top"
@@ -54,14 +72,14 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
             >
               FarmFund
             </a>
-            <span className="hidden font-mono text-xs font-semibold text-[#718071] sm:inline whitespace-nowrap">
+            <span className="hidden font-mono text-xs font-semibold text-[#718071] lg:inline whitespace-nowrap">
               · {roleSubtitle}
             </span>
           </div>
 
           <nav
             aria-label={`${role} Primary Navigation`}
-            className="hidden items-center gap-6 text-sm font-semibold md:flex"
+            className="hidden items-center gap-5 text-sm font-semibold md:flex"
           >
             {navItems.map(({ tab, label }) => (
               <button
@@ -76,7 +94,7 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
               >
                 <span>{label}</span>
                 {tab === 'Messages' && unreadCount > 0 && (
-                  <span className="ml-1.5 rounded-md bg-[#159B42] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                  <span className="ml-1.5 rounded-md bg-[#159B42] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
                     {unreadCount}
                   </span>
                 )}
@@ -93,7 +111,7 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
             >
               <Bell className="h-4 w-4 text-[#159B42]" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#159B42] px-1 font-mono text-[9px] font-bold text-white">
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#159B42] px-1 font-mono text-[9px] font-bold text-white tabular-nums">
                   {unreadCount}
                 </span>
               )}
@@ -122,12 +140,12 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
         {children}
       </main>
 
-      {/* Responsive Mobile Bottom Navigation — Strictly Dashboard, Messages, Profile */}
+      {/* Responsive Mobile Bottom Navigation */}
       <nav
         aria-label={`${role} Mobile Navigation`}
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid h-14 max-w-md grid-cols-3 items-center px-2">
+        <div className="mx-auto grid h-14 max-w-lg grid-cols-6 items-center px-1">
           {navItems.map(({ tab, label, icon: Icon }) => (
             <button
               key={tab}
@@ -137,10 +155,10 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
                 activeTab === tab ? 'text-[#159B42]' : 'text-[#718071]'
               }`}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
               <span className="mt-0.5 text-[10px] font-bold">{label}</span>
               {tab === 'Messages' && unreadCount > 0 && (
-                <span className="absolute top-1 right-6 rounded-full bg-[#159B42] px-1 font-mono text-[9px] font-bold text-white">
+                <span className="absolute top-0.5 right-2.5 rounded-full bg-[#159B42] px-1 font-mono text-[9px] font-bold text-white">
                   {unreadCount}
                 </span>
               )}

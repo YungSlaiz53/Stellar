@@ -24,6 +24,13 @@ service cloud.firestore {
       return addr is string && addr.size() == 56 && addr.matches('^G[A-Z2-7]{55}$');
     }
 
+    function isValidBitcoinAddress(addr) {
+      return addr is string && addr.size() >= 26 && addr.size() <= 90 && (
+        addr.matches('^(bc1|tb1)[a-zA-HJ-NP-Z0-9]{14,86}$') ||
+        addr.matches('^[13mn2][a-km-zA-HJ-NP-Z1-9]{25,34}$')
+      );
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -532,8 +539,8 @@ service cloud.firestore {
     function isValidPlatformSettings(data) {
       return data.keys().hasAll(['id', 'platformName', 'activeNetwork', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'platformName', 'activeNetwork', 'requireEmailVerification',
-          'defaultThirtyPercentNoticeEnabled', 'updatedBy', 'updatedAt'
+          'id', 'platformName', 'activeNetwork', 'bitcoinNetwork', 'ngnOnrampEnabled',
+          'requireEmailVerification', 'defaultThirtyPercentNoticeEnabled', 'updatedBy', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.platformName is string && data.platformName.size() >= 2 && data.platformName.size() <= 80 &&
@@ -589,9 +596,10 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'agreementId', 'farmerId', 'farmerName', 'sponsorId', 'sponsorName', 'requestId',
-        'requestTitle', 'contributionAmount', 'asset', 'shareType', 'agreedSharePercentage',
-        'conditions', 'acceptanceRecords', 'escrowAddress', 'transactionHash', 'status',
-        'createdAt', 'updatedAt'
+        'requestTitle', 'contributionAmount', 'contributionAmountSats', 'amountNgnReference',
+        'exchangeRateNgnPerBtc', 'asset', 'shareType', 'agreedSharePercentage',
+        'conditions', 'acceptanceRecords', 'escrowAddress', 'custodyArchitecture',
+        'transactionHash', 'status', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.agreementId) &&
       isValidId(data.farmerId) &&
@@ -606,7 +614,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'agreementId', 'farmerId', 'farmerName', 'workerId', 'workerName',
           'workerWalletAddress', 'workerRequestId', 'jobTitle', 'agreedWage',
-          'paymentAsset', 'paymentAmount', 'conversionRateUsedNgnPerUsdc',
+          'paymentAsset', 'paymentAmount', 'paymentAmountSats',
+          'conversionRateUsedNgnPerUsdc', 'exchangeRateNgnPerBtc',
           'sponsorShareDeducted', 'workStatus', 'paymentStatus', 'transactionHash',
           'createdAt', 'updatedAt'
         ]) &&
@@ -645,13 +654,14 @@ service cloud.firestore {
     function isValidAcceptanceFee(data) {
       return data.keys().hasAll([
         'id', 'ownerId', 'obligorId', 'obligorRole', 'beneficiaryId',
-        'agreementType', 'agreementId', 'feeAmountNaira', 'feeAmountUsdc',
+        'agreementType', 'agreementId', 'feeAmountNaira',
         'assetCode', 'status', 'createdAt'
       ]) &&
       data.keys().hasOnly([
         'id', 'ownerId', 'obligorId', 'obligorName', 'obligorRole', 'beneficiaryId',
         'beneficiaryName', 'agreementType', 'agreementId', 'agreementTitle',
-        'agreedPrincipalNaira', 'feeAmountNaira', 'feeAmountUsdc', 'assetCode',
+        'agreedPrincipalNaira', 'feeAmountNaira', 'feeAmountUsdc', 'feeAmountSats',
+        'exchangeRateNgnPerBtc', 'quoteTimestamp', 'assetCode',
         'status', 'escrowReference', 'transactionHash', 'settlementHash',
         'abscondedReason', 'reportedById', 'createdAt', 'updatedAt', 'resolvedAt'
       ]) &&
@@ -663,10 +673,315 @@ service cloud.firestore {
       data.agreementType is string && data.agreementType in ['WorkerHiring', 'SponsorSupport'] &&
       isValidId(data.agreementId) &&
       data.feeAmountNaira is number && data.feeAmountNaira >= 1000 && data.feeAmountNaira <= 100000 &&
-      data.feeAmountUsdc is number && data.feeAmountUsdc > 0 && data.feeAmountUsdc <= 10000 &&
-      data.assetCode is string && data.assetCode == 'USDC' &&
+      data.assetCode is string && data.assetCode in ['BTC', 'USDC'] &&
       data.status is string &&
       data.status in ['Pending Deposit', 'Locked in Escrow', 'Refunded', 'Forfeited (Absconded)', 'Disputed'] &&
+      data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidBitcoinWallet(data) {
+      return data.keys().hasAll([
+        'walletId', 'userId', 'role', 'walletType', 'custodyModel', 'provider',
+        'walletAddress', 'lightningEnabled', 'network', 'connectionStatus',
+        'consentAccepted', 'custodyExplanation', 'confirmedSats', 'pendingSats',
+        'escrowedSats', 'availableSats', 'esploraReachable', 'createdAt', 'updatedAt', 'lastVerifiedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'walletId', 'userId', 'role', 'sponsorType', 'displayName', 'organisationName',
+        'authorisedRepresentatives', 'walletType', 'custodyModel', 'provider',
+        'externalWalletConnector', 'walletAddress', 'lightningAddressOrPubkey',
+        'lightningEnabled', 'network', 'connectionStatus', 'consentAccepted',
+        'consentAcceptedAt', 'custodyExplanation', 'confirmedSats', 'pendingSats',
+        'escrowedSats', 'availableSats', 'esploraReachable', 'createdAt', 'updatedAt', 'lastVerifiedAt'
+      ]) &&
+      isValidId(data.walletId) &&
+      isValidId(data.userId) &&
+      data.role is string && data.role.size() <= 30 &&
+      data.role in ['Worker', 'Farmer', 'Supervisor', 'Sponsor', 'Admin'] &&
+      data.walletType is string && data.walletType in ['external', 'managed', 'unconfigured'] &&
+      data.custodyModel is string && data.custodyModel in ['external-self-custody', 'opt-in-managed-provider', 'read-only-monitor'] &&
+      data.provider is string && data.provider.size() >= 2 && data.provider.size() <= 140 &&
+      (data.walletAddress == '' || isValidBitcoinAddress(data.walletAddress)) &&
+      data.lightningEnabled is bool &&
+      data.network is string && data.network in ['mainnet', 'testnet', 'signet'] &&
+      data.connectionStatus is string && data.connectionStatus.size() <= 40 &&
+      data.connectionStatus in ['Not Connected', 'External Wallet Connected', 'Managed Wallet Active', 'Pending Consent', 'Restricted (Admin Read-Only)'] &&
+      data.consentAccepted is bool &&
+      data.custodyExplanation is string && data.custodyExplanation.size() <= 600 &&
+      data.confirmedSats is number && data.confirmedSats >= 0 &&
+      data.pendingSats is number && data.pendingSats >= 0 &&
+      data.escrowedSats is number && data.escrowedSats >= 0 &&
+      data.availableSats is number && data.availableSats >= 0 &&
+      data.esploraReachable is bool &&
+      data.createdAt is string && data.createdAt.size() <= 60 &&
+      data.updatedAt is string && data.updatedAt.size() <= 60 &&
+      data.lastVerifiedAt is string && data.lastVerifiedAt.size() <= 60;
+    }
+
+    function isValidBitcoinTransaction(data) {
+      return data.keys().hasAll([
+        'transactionId', 'userId', 'recipientId', 'walletId', 'transactionType',
+        'paymentMethod', 'network', 'isSimulatedOrTestnet', 'amountSats',
+        'amountBtcDisplay', 'amountNgnReference', 'exchangeRate', 'quoteTimestamp',
+        'providerReference', 'senderAddress', 'recipientAddress',
+        'blockchainTransactionHash', 'confirmations', 'paymentStatus',
+        'ngnSettlementStatus', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'transactionId', 'userId', 'recipientId', 'recipientName', 'walletId',
+        'transactionType', 'paymentMethod', 'network', 'isSimulatedOrTestnet',
+        'amountSats', 'amountBtcDisplay', 'amountNgnReference', 'exchangeRate',
+        'quoteId', 'quoteTimestamp', 'quoteExpiresAt', 'providerReference',
+        'bolt11Invoice', 'bip21Uri', 'senderAddress', 'recipientAddress',
+        'blockchainTransactionHash', 'confirmations', 'paymentStatus',
+        'ngnSettlementStatus', 'memoReference', 'relatedRequestId',
+        'relatedAgreementId', 'relatedOrderId', 'relatedMerchantId',
+        'explorerUrl', 'idempotencyKey', 'createdAt', 'confirmedAt'
+      ]) &&
+      isValidId(data.transactionId) &&
+      isValidId(data.userId) &&
+      isValidId(data.recipientId) &&
+      isValidId(data.walletId) &&
+      data.transactionType is string && data.transactionType.size() >= 2 && data.transactionType.size() <= 80 &&
+      data.paymentMethod is string && data.paymentMethod in ['lightning', 'onchain'] &&
+      data.network is string && data.network in ['mainnet', 'testnet', 'signet'] &&
+      data.isSimulatedOrTestnet is bool &&
+      data.amountSats is number && data.amountSats > 0 && data.amountSats <= 2100000000000000 &&
+      data.amountBtcDisplay is string && data.amountBtcDisplay.size() >= 3 && data.amountBtcDisplay.size() <= 40 &&
+      data.amountNgnReference is number && data.amountNgnReference >= 0 &&
+      data.exchangeRate is number && data.exchangeRate > 0 &&
+      data.quoteTimestamp is string && data.quoteTimestamp.size() <= 60 &&
+      data.providerReference is string && data.providerReference.size() <= 140 &&
+      data.senderAddress is string && data.senderAddress.size() <= 120 &&
+      data.recipientAddress is string && data.recipientAddress.size() <= 120 &&
+      data.blockchainTransactionHash is string && data.blockchainTransactionHash.size() <= 160 &&
+      data.confirmations is number && data.confirmations >= 0 &&
+      data.paymentStatus is string && data.paymentStatus in [
+        'Draft', 'Pending Payment', 'Payment Detected', 'Payment Confirmed',
+        'Withdrawal Requested', 'Failed', 'Expired', 'Cancelled', 'Refunded'
+      ] &&
+      data.ngnSettlementStatus is string && data.ngnSettlementStatus.size() <= 60 &&
+      data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidBitcoinMerchant(data) {
+      return data.keys().hasAll([
+        'merchantId', 'ownerUserId', 'businessName', 'category', 'location',
+        'contact', 'description', 'paymentCapabilities', 'bitcoinAddress',
+        'verificationStatus', 'reportedIssuesCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'merchantId', 'ownerUserId', 'businessName', 'category', 'location',
+        'contact', 'description', 'paymentCapabilities', 'bitcoinAddress',
+        'lightningAddress', 'verificationStatus', 'verifiedByAdminId',
+        'verifiedAt', 'reportedIssuesCount', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.merchantId) &&
+      isValidId(data.ownerUserId) &&
+      data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 160 &&
+      data.category is string && data.category in [
+        'Agricultural input suppliers', 'Seed suppliers', 'Fertilizer sellers',
+        'Equipment providers', 'Produce buyers', 'Food sellers',
+        'Transport providers', 'Other local services'
+      ] &&
+      data.location is string && data.location.size() >= 2 && data.location.size() <= 150 &&
+      data.contact is string && data.contact.size() >= 3 && data.contact.size() <= 120 &&
+      data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+      data.paymentCapabilities is map &&
+      isValidBitcoinAddress(data.bitcoinAddress) &&
+      data.verificationStatus is string && data.verificationStatus in ['Pending Verification', 'Verified', 'Rejected', 'More Information Required'] &&
+      data.reportedIssuesCount is number && data.reportedIssuesCount >= 0 &&
+      data.createdAt is string && data.createdAt.size() <= 60 &&
+      data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidMerchantInfoReport(data) {
+      return data.keys().hasAll(['id', 'merchantId', 'reporterId', 'reporterName', 'reason', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'merchantId', 'reporterId', 'reporterName', 'reason', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.merchantId) &&
+        isValidId(data.reporterId) &&
+        data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 120 &&
+        data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 800 &&
+        data.status is string && data.status in ['Open', 'Reviewed'] &&
+        data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidMerchantPaymentRequest(data) {
+      return data.keys().hasAll([
+        'requestId', 'merchantId', 'merchantName', 'amountNgnReference',
+        'amountSats', 'exchangeRate', 'quoteExpiresAt', 'paymentMethod',
+        'bip21Uri', 'paymentReference', 'paymentStatus', 'verifiedByBackend', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'requestId', 'merchantId', 'merchantName', 'payerUserId', 'amountNgnReference',
+        'amountSats', 'exchangeRate', 'quoteExpiresAt', 'paymentMethod',
+        'bip21Uri', 'bolt11Invoice', 'paymentReference', 'paymentStatus',
+        'verifiedByBackend', 'blockchainTransactionHash', 'memo', 'createdAt', 'confirmedAt'
+      ]) &&
+      isValidId(data.requestId) &&
+      isValidId(data.merchantId) &&
+      data.merchantName is string && data.merchantName.size() >= 2 && data.merchantName.size() <= 160 &&
+      data.amountNgnReference is number && data.amountNgnReference > 0 &&
+      data.amountSats is number && data.amountSats > 0 &&
+      data.exchangeRate is number && data.exchangeRate > 0 &&
+      data.quoteExpiresAt is string && data.quoteExpiresAt.size() <= 60 &&
+      data.paymentMethod is string && data.paymentMethod in ['lightning', 'onchain'] &&
+      data.bip21Uri is string && data.bip21Uri.size() >= 8 && data.bip21Uri.size() <= 500 &&
+      data.paymentReference is string && data.paymentReference.size() >= 3 && data.paymentReference.size() <= 140 &&
+      data.paymentStatus is string && data.paymentStatus in ['Draft', 'Pending Payment', 'Payment Detected', 'Payment Confirmed', 'Expired', 'Cancelled'] &&
+      data.verifiedByBackend is bool &&
+      data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidAcademyLesson(data) {
+      return data.keys().hasAll([
+        'id', 'order', 'slug', 'category', 'titleEn', 'titleHa',
+        'summaryEn', 'summaryHa', 'contentEn', 'contentHa', 'stepsEn', 'stepsHa',
+        'practicalDemoType', 'estimatedMinutes', 'published', 'quiz', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'order', 'slug', 'category', 'titleEn', 'titleHa',
+        'summaryEn', 'summaryHa', 'contentEn', 'contentHa', 'stepsEn', 'stepsHa',
+        'practicalDemoType', 'imageUrl', 'estimatedMinutes', 'published', 'quiz', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.order is number && data.order >= 1 && data.order <= 500 &&
+      data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120 &&
+      data.category is string && data.category in ['Bitcoin Basics', 'Wallets & Keys', 'Lightning & Payments', 'Safety & Pricing', 'Agriculture & Commerce'] &&
+      data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 200 &&
+      data.titleHa is string && data.titleHa.size() >= 2 && data.titleHa.size() <= 200 &&
+      data.summaryEn is string && data.summaryEn.size() >= 2 && data.summaryEn.size() <= 600 &&
+      data.summaryHa is string && data.summaryHa.size() >= 2 && data.summaryHa.size() <= 600 &&
+      data.contentEn is list && data.contentEn.size() <= 20 &&
+      (data.contentEn.size() == 0 || (data.contentEn[0] is string && data.contentEn[0].size() <= 1500)) &&
+      data.contentHa is list && data.contentHa.size() <= 20 &&
+      (data.contentHa.size() == 0 || (data.contentHa[0] is string && data.contentHa[0].size() <= 1500)) &&
+      data.stepsEn is list && data.stepsEn.size() <= 15 &&
+      (data.stepsEn.size() == 0 || (data.stepsEn[0] is string && data.stepsEn[0].size() <= 400)) &&
+      data.stepsHa is list && data.stepsHa.size() <= 15 &&
+      (data.stepsHa.size() == 0 || (data.stepsHa[0] is string && data.stepsHa[0].size() <= 400)) &&
+      data.practicalDemoType is string && data.practicalDemoType in ['sats-converter', 'address-checker', 'lightning-vs-onchain', 'fee-estimator', 'scam-detector', 'ngn-quote-timer', 'none'] &&
+      data.estimatedMinutes is number && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 180 &&
+      data.published is bool &&
+      data.quiz is list && data.quiz.size() <= 15 &&
+      data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidBitcoinAcademyProgress(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'lessonId', 'progress', 'completionStatus', 'quizScore', 'attempts', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'userId', 'lessonId', 'progress', 'completionStatus',
+        'quizScore', 'attempts', 'completedAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.userId) &&
+      isValidId(data.lessonId) &&
+      data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+      data.completionStatus is string && data.completionStatus in ['Not Started', 'In Progress', 'Completed'] &&
+      data.quizScore is number && data.quizScore >= 0 && data.quizScore <= 100 &&
+      data.attempts is number && data.attempts >= 0 &&
+      data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidProduceListing(data) {
+      return data.keys().hasAll([
+        'id', 'farmerId', 'farmerName', 'farmName', 'location', 'title',
+        'category', 'description', 'unitLabel', 'availableQuantity',
+        'priceNgn', 'photographs', 'isAvailable', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'farmerId', 'farmerName', 'farmName', 'location', 'title',
+        'category', 'description', 'unitLabel', 'availableQuantity',
+        'priceNgn', 'photographs', 'isAvailable', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.farmerId) &&
+      data.farmerName is string && data.farmerName.size() >= 1 && data.farmerName.size() <= 140 &&
+      data.farmName is string && data.farmName.size() >= 2 && data.farmName.size() <= 150 &&
+      data.location is string && data.location.size() >= 2 && data.location.size() <= 150 &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+      data.category is string && data.category in ['Grains & Cereals', 'Tubers & Roots', 'Vegetables & Fruits', 'Livestock & Poultry', 'Processed Farm Goods', 'Legumes & Oilseeds'] &&
+      data.description is string && data.description.size() >= 5 && data.description.size() <= 2000 &&
+      data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 60 &&
+      data.availableQuantity is number && data.availableQuantity >= 0 && data.availableQuantity <= 1000000 &&
+      data.priceNgn is number && data.priceNgn > 0 && data.priceNgn <= 100000000 &&
+      data.photographs is list && data.photographs.size() <= 10 &&
+      (data.photographs.size() == 0 || (data.photographs[0] is string && data.photographs[0].size() <= 500)) &&
+      data.isAvailable is bool &&
+      data.createdAt is string && data.createdAt.size() <= 60 &&
+      data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidMarketplaceOrder(data) {
+      return data.keys().hasAll([
+        'orderId', 'buyerId', 'buyerName', 'buyerRole', 'farmerId', 'farmerName',
+        'farmerLocation', 'produceItems', 'totalNgnReference', 'totalSats',
+        'exchangeRate', 'quoteId', 'quoteExpiresAt', 'paymentMethod',
+        'paymentReference', 'paymentStatus', 'deliveryStatus',
+        'deliveryMethod', 'deliveryAddress', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderId', 'buyerId', 'buyerName', 'buyerRole', 'farmerId', 'farmerName',
+        'farmerLocation', 'produceItems', 'totalNgnReference', 'totalSats',
+        'exchangeRate', 'quoteId', 'quoteExpiresAt', 'paymentMethod',
+        'paymentReference', 'paymentStatus', 'deliveryStatus',
+        'deliveryMethod', 'deliveryAddress', 'deliveryNotes',
+        'blockchainTransactionHash', 'createdAt', 'updatedAt', 'confirmedAt', 'deliveredAt'
+      ]) &&
+      isValidId(data.orderId) &&
+      isValidId(data.buyerId) &&
+      isValidId(data.farmerId) &&
+      data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 140 &&
+      data.buyerRole is string && data.buyerRole in ['Worker', 'Farmer', 'Supervisor', 'Sponsor', 'Admin'] &&
+      data.farmerName is string && data.farmerName.size() >= 1 && data.farmerName.size() <= 140 &&
+      data.farmerLocation is string && data.farmerLocation.size() <= 150 &&
+      data.produceItems is list && data.produceItems.size() >= 1 && data.produceItems.size() <= 25 &&
+      data.totalNgnReference is number && data.totalNgnReference > 0 &&
+      data.totalSats is number && data.totalSats > 0 &&
+      data.exchangeRate is number && data.exchangeRate > 0 &&
+      data.paymentMethod is string && data.paymentMethod in ['lightning', 'onchain'] &&
+      data.paymentReference is string && data.paymentReference.size() <= 140 &&
+      data.paymentStatus is string && data.paymentStatus in [
+        'Draft', 'Pending Payment', 'Payment Detected', 'Payment Confirmed',
+        'Withdrawal Requested', 'Failed', 'Expired', 'Cancelled', 'Refunded'
+      ] &&
+      data.deliveryStatus is string && data.deliveryStatus in [
+        'Draft', 'Pending Payment', 'Payment Detected', 'Payment Confirmed',
+        'Processing', 'Ready for Collection', 'Shipped', 'Delivered',
+        'Cancelled', 'Disputed', 'Refunded'
+      ] &&
+      data.deliveryMethod is string && data.deliveryMethod in ['Farm Collection', 'Local Delivery'] &&
+      data.deliveryAddress is string && data.deliveryAddress.size() >= 2 && data.deliveryAddress.size() <= 300 &&
+      data.createdAt is string && data.createdAt.size() <= 60 &&
+      data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidImpactRecord(data) {
+      return data.keys().hasAll([
+        'id', 'participantId', 'participantRole', 'activityType', 'activityDate',
+        'verificationStatus', 'network', 'isSimulatedOrTestnet', 'communityId', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'participantId', 'participantRole', 'activityType', 'activityDate',
+        'verificationStatus', 'associatedTransactionId', 'amountSats',
+        'amountNgnReference', 'network', 'isSimulatedOrTestnet', 'communityId', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.participantId) &&
+      data.participantRole is string && data.participantRole in ['Worker', 'Farmer', 'Supervisor', 'Sponsor', 'Admin'] &&
+      data.activityType is string && data.activityType in [
+        'ACADEMY_LESSON_COMPLETED', 'WALLET_SAFETY_COMPLETED', 'PAYMENT_PROCEDURE_PASSED',
+        'BITCOIN_RECEIVED_REAL', 'BITCOIN_SENT_REAL', 'PRODUCE_ORDER_PAID',
+        'WORKER_WAGE_PAID_BTC', 'MERCHANT_PAYMENT_CONFIRMED', 'SPONSOR_AGREEMENT_FUNDED_BTC'
+      ] &&
+      data.activityDate is string && data.activityDate.size() <= 60 &&
+      data.verificationStatus is string && data.verificationStatus in ['Verified', 'Pending'] &&
+      data.network is string && data.network in ['mainnet', 'testnet', 'signet'] &&
+      data.isSimulatedOrTestnet is bool &&
+      data.communityId is string && data.communityId.size() >= 1 && data.communityId.size() <= 128 &&
       data.createdAt is string && data.createdAt.size() <= 60;
     }
 
@@ -1604,6 +1919,255 @@ service cloud.firestore {
            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'settlementHash', 'abscondedReason', 'reportedById', 'updatedAt', 'resolvedAt']))
         );
       allow delete: if false;
+    }
+
+    // Active Bitcoin & Lightning Wallets (Worker, Farmer, Sponsor, Supervisor own active wallets; Admins read-only)
+    match /bitcoinWallets/{walletId} {
+      allow get: if isSignedIn() && isValidId(walletId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(walletId) &&
+        isValidBitcoinWallet(incoming()) &&
+        incoming().walletId == walletId &&
+        incoming().userId == request.auth.uid &&
+        incoming().role in ['Worker', 'Farmer', 'Supervisor', 'Sponsor'] &&
+        !userHasRole('Admin');
+      allow update: if isVerifiedUser() && isValidId(walletId) &&
+        isValidBitcoinWallet(incoming()) &&
+        incoming().walletId == existing().walletId &&
+        incoming().userId == existing().userId &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().userId == request.auth.uid &&
+           incoming().confirmedSats == existing().confirmedSats &&
+           incoming().escrowedSats == existing().escrowedSats &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'walletType', 'custodyModel', 'provider', 'externalWalletConnector',
+             'walletAddress', 'lightningAddressOrPubkey', 'lightningEnabled',
+             'connectionStatus', 'consentAccepted', 'consentAcceptedAt',
+             'custodyExplanation', 'updatedAt', 'lastVerifiedAt'
+           ]))
+        );
+      allow delete: if false;
+    }
+
+    // Bitcoin Transactions (Users cannot spoof Payment Confirmed or tamper with confirmed amounts/hashes)
+    match /bitcoinTransactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && (
+        existing().userId == request.auth.uid ||
+        existing().recipientId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().recipientId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(transactionId) &&
+        isValidBitcoinTransaction(incoming()) &&
+        incoming().transactionId == transactionId &&
+        incoming().userId == request.auth.uid &&
+        incoming().paymentStatus in ['Draft', 'Pending Payment'] &&
+        !userHasRole('Admin');
+      allow update: if isVerifiedUser() && isValidId(transactionId) &&
+        isValidBitcoinTransaction(incoming()) &&
+        incoming().transactionId == existing().transactionId &&
+        incoming().userId == existing().userId &&
+        incoming().walletId == existing().walletId &&
+        incoming().amountSats == existing().amountSats &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'ngnSettlementStatus', 'confirmations',
+          'blockchainTransactionHash', 'confirmedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Bitcoin Merchant Directory (8 Agricultural Categories; Admin Verification)
+    match /bitcoinMerchants/{merchantId} {
+      allow get: if isSignedIn() && isValidId(merchantId);
+      allow list: if isSignedIn() && (
+        existing().verificationStatus == 'Verified' ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(merchantId) &&
+        isValidBitcoinMerchant(incoming()) &&
+        incoming().merchantId == merchantId &&
+        incoming().ownerUserId == request.auth.uid &&
+        incoming().verificationStatus == 'Pending Verification';
+      allow update: if isVerifiedUser() && isValidId(merchantId) &&
+        isValidBitcoinMerchant(incoming()) &&
+        incoming().merchantId == existing().merchantId &&
+        incoming().ownerUserId == existing().ownerUserId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().ownerUserId == request.auth.uid &&
+           (incoming().verificationStatus == existing().verificationStatus || incoming().verificationStatus == 'Pending Verification') &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'businessName', 'category', 'location', 'contact', 'description',
+             'paymentCapabilities', 'bitcoinAddress', 'lightningAddress',
+             'verificationStatus', 'updatedAt'
+           ]))
+        );
+      allow delete: if isAdmin() && isValidId(merchantId);
+    }
+
+    // Merchant Flagging Reports
+    match /merchantReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(reportId) &&
+        isValidMerchantInfoReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'Open' &&
+        exists(/databases/$(database)/documents/bitcoinMerchants/$(incoming().merchantId));
+      allow update: if isAdmin() && isValidId(reportId) &&
+        isValidMerchantInfoReport(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // Merchant BIP21 & BOLT11 Payment Requests (Client cannot forge verifiedByBackend)
+    match /merchantPaymentRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().payerUserId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().payerUserId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(requestId) &&
+        isValidMerchantPaymentRequest(incoming()) &&
+        incoming().requestId == requestId &&
+        incoming().payerUserId == request.auth.uid &&
+        incoming().verifiedByBackend == false &&
+        incoming().paymentStatus in ['Draft', 'Pending Payment'] &&
+        exists(/databases/$(database)/documents/bitcoinMerchants/$(incoming().merchantId));
+      allow update: if isAdmin() && isValidId(requestId) &&
+        isValidMerchantPaymentRequest(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'verifiedByBackend', 'blockchainTransactionHash', 'confirmedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // FarmFund Bitcoin Academy Lessons (Published lessons readable; Admin CMS only for writes)
+    match /academyLessons/{lessonId} {
+      allow get: if isValidId(lessonId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(lessonId) && isValidAcademyLesson(incoming()) && incoming().id == lessonId;
+      allow update: if isAdmin() && isValidId(lessonId) && isValidAcademyLesson(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(lessonId);
+    }
+
+    // Bitcoin Academy Learner Progress
+    match /academyProgress/{progressId} {
+      allow get: if isSignedIn() && isValidId(progressId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(progressId) &&
+        isValidBitcoinAcademyProgress(incoming()) &&
+        incoming().id == progressId &&
+        incoming().userId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(progressId) &&
+        isValidBitcoinAcademyProgress(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().lessonId == existing().lessonId && (
+          isAdmin() ||
+          (existing().userId == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'completionStatus', 'quizScore', 'attempts', 'completedAt', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(progressId);
+    }
+
+    // Produce Marketplace Listings (Farmers publish harvest produce; anyone signed in can browse available)
+    match /produceListings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId) && (
+        existing().isAvailable == true || existing().farmerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().isAvailable == true || existing().farmerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(listingId) &&
+        isValidProduceListing(incoming()) &&
+        incoming().id == listingId &&
+        incoming().farmerId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(listingId) &&
+        isValidProduceListing(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().farmerId == existing().farmerId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().farmerId == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'title', 'category', 'description', 'unitLabel', 'availableQuantity',
+             'priceNgn', 'photographs', 'isAvailable', 'updatedAt'
+           ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(listingId) && (existing().farmerId == request.auth.uid || isAdmin());
+    }
+
+    // Produce Marketplace Orders (Buyer & Farmer scoped; payment confirmation admin/backend verified)
+    match /marketplaceOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().buyerId == request.auth.uid ||
+        existing().farmerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().buyerId == request.auth.uid ||
+        existing().farmerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(orderId) &&
+        isValidMarketplaceOrder(incoming()) &&
+        incoming().orderId == orderId &&
+        incoming().buyerId == request.auth.uid &&
+        incoming().paymentStatus in ['Draft', 'Pending Payment'];
+      allow update: if isVerifiedUser() && isValidId(orderId) &&
+        isValidMarketplaceOrder(incoming()) &&
+        incoming().orderId == existing().orderId &&
+        incoming().buyerId == existing().buyerId &&
+        incoming().farmerId == existing().farmerId &&
+        incoming().totalSats == existing().totalSats &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().farmerId == request.auth.uid &&
+           existing().paymentStatus == 'Payment Confirmed' &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'updatedAt'])) ||
+          (existing().buyerId == request.auth.uid &&
+           existing().deliveryStatus in ['Ready for Collection', 'Shipped'] &&
+           incoming().deliveryStatus == 'Delivered' &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'deliveredAt', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Real-World Community Impact Records (Strict System/Admin Creation Only — Prevents Metric Spoofing)
+    match /impactRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        existing().participantId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().participantId == request.auth.uid || isAdmin()
+      );
+      allow create: if isAdmin() && isValidId(recordId) && isValidImpactRecord(incoming()) && incoming().id == recordId;
+      allow update: if isAdmin() && isValidId(recordId) && isValidImpactRecord(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(recordId);
     }
   }
 }

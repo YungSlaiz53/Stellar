@@ -8,10 +8,16 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  AcademyLesson,
+  BitcoinAcademyProgress,
+  BitcoinMerchant,
   Conversation,
   DirectMessage,
+  MarketplaceOrder,
+  MerchantPaymentRequest,
   PlatformNotification,
   PlatformUser,
+  ProduceListing,
   SUPERVISOR_SPECIALISATIONS,
   SupervisionAssignment,
   SupervisionReport,
@@ -22,7 +28,10 @@ import {
 import { PrimaryRoleTab, RoleDashboardShell } from './RoleDashboardShell';
 import { VerificationBanner } from './VerificationBanner';
 import { MessageRecipientOption, MessagingCenter } from './MessagingCenter';
-import { StellarWalletDashboard } from './StellarWalletDashboard';
+import { BitcoinWalletDashboard } from './BitcoinWalletDashboard';
+import { BitcoinAcademy } from './BitcoinAcademy';
+import { ProduceMarketplace } from './ProduceMarketplace';
+import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
 
 interface SupervisorDashboardProps {
   user: PlatformUser;
@@ -35,6 +44,13 @@ interface SupervisorDashboardProps {
   messages: DirectMessage[];
   notifications: PlatformNotification[];
   unreadCount: number;
+  academyLessons?: AcademyLesson[];
+  academyProgress?: BitcoinAcademyProgress[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  merchants?: BitcoinMerchant[];
+  merchantPaymentRequests?: MerchantPaymentRequest[];
+  onRefreshSnapshot?: () => Promise<void>;
   onRespondToInvitation: (
     requestId: string,
     decision: 'ACCEPT' | 'DECLINE',
@@ -75,6 +91,13 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   messages,
   notifications,
   unreadCount,
+  academyLessons = [],
+  academyProgress = [],
+  produceListings = [],
+  marketplaceOrders = [],
+  merchants = [],
+  merchantPaymentRequests = [],
+  onRefreshSnapshot,
   onRespondToInvitation,
   onSubmitReport,
   onUpdateProfile,
@@ -286,8 +309,8 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                 <p className="mt-1 max-w-2xl text-xs text-[#718071]">
                   You only view accepted agreements where supervision is requested and you are
                   invited or assigned. Supervisors submit inspection evidence, cannot alter project
-                  agreements or access other users&apos; wallets, and manage their own Stellar USDC
-                  wallet below.
+                  agreements or access other users&apos; wallets, and manage their own Bitcoin &amp;
+                  Lightning wallet below.
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-4 rounded-2xl bg-[#F5F8F3] px-5 py-3 text-right">
@@ -642,8 +665,8 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                 {workerPayments.length === 0 ? (
                   <p className="mt-2 text-xs text-[#718071]">
                     No authorised worker wage records linked to your supervised projects yet. Use
-                    your personal Stellar USDC Wallet below to receive supervision fees or send/receive
-                    USDC.
+                    your personal Bitcoin &amp; Lightning Wallet below to receive supervision fees
+                    or send/receive Bitcoin.
                   </p>
                 ) : (
                   <div className="mt-3 space-y-2 text-xs">
@@ -663,16 +686,47 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                 )}
               </div>
 
-              <StellarWalletDashboard
+              <BitcoinWalletDashboard
                 userId={user.id}
                 userName={user.fullName}
                 role="Supervisor"
                 supportRequests={[]}
                 workerRequests={[]}
+                onPaymentRecorded={onRefreshSnapshot}
               />
             </div>
           )}
         </div>
+      )}
+
+      {primaryTab === 'Academy' && (
+        <BitcoinAcademy
+          userId={user.id}
+          userName={user.fullName}
+          initialLessons={academyLessons}
+          initialProgress={academyProgress}
+          onProgressUpdated={onRefreshSnapshot}
+        />
+      )}
+
+      {primaryTab === 'Marketplace' && (
+        <ProduceMarketplace
+          userId={user.id}
+          role={user.role}
+          listings={produceListings}
+          orders={marketplaceOrders}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
+      )}
+
+      {primaryTab === 'Merchants' && (
+        <BitcoinMerchantNetwork
+          userId={user.id}
+          role={user.role}
+          merchants={merchants}
+          paymentRequests={merchantPaymentRequests}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
       )}
 
       {primaryTab === 'Messages' && (

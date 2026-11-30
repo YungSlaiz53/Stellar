@@ -23,7 +23,11 @@ interface RoleRegistrationFlowProps {
   role: PublicUserRole;
   onBackToHome: () => void;
   onSwitchToSignIn: () => void;
-  onRegistered: (user: PlatformUser, snapshot: Record<string, unknown>) => void;
+  onRegistered: (
+    user: PlatformUser,
+    snapshot: Record<string, unknown>,
+    sessionToken?: string
+  ) => void;
 }
 
 export const RoleRegistrationFlow: React.FC<RoleRegistrationFlowProps> = ({
@@ -212,11 +216,12 @@ export const RoleRegistrationFlow: React.FC<RoleRegistrationFlowProps> = ({
         error?: string;
         user?: PlatformUser;
         snapshot?: Record<string, unknown>;
+        sessionToken?: string;
       };
       if (!res.ok || !data.user || !data.snapshot) {
         throw new Error(data.error || 'Registration failed.');
       }
-      onRegistered(data.user, data.snapshot);
+      onRegistered(data.user, data.snapshot, data.sessionToken);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to complete registration.');
     } finally {

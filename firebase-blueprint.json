@@ -411,13 +411,15 @@
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "platformName": { "type": "string", "maxLength": 80 },
         "activeNetwork": { "type": "string", "enum": ["TESTNET", "PUBLIC"], "maxLength": 20 },
+        "bitcoinNetwork": { "type": "string", "enum": ["mainnet", "testnet", "signet"], "maxLength": 20 },
+        "ngnOnrampEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "platformName", "activeNetwork", "updatedAt"]
     },
     "UserWallet": {
       "title": "UserWallet",
-      "description": "Public Stellar wallet record mapped to an authenticated FarmFund user (no private keys stored).",
+      "description": "Historical Stellar archive wallet record mapped to an authenticated FarmFund user (read-only historical record).",
       "type": "object",
       "properties": {
         "walletId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -432,7 +434,7 @@
     },
     "WalletTransaction": {
       "title": "WalletTransaction",
-      "description": "Stellar blockchain transaction record verified by Horizon backend.",
+      "description": "Historical Stellar blockchain transaction archive record.",
       "type": "object",
       "properties": {
         "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -448,13 +450,14 @@
     },
     "SupportFundingAgreementRecord": {
       "title": "SupportFundingAgreementRecord",
-      "description": "Soroban escrow record for Sponsor-to-Farmer support funding.",
+      "description": "Sponsor-to-Farmer support funding disbursement record (Bitcoin primary + historical Stellar archive).",
       "type": "object",
       "properties": {
         "agreementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "farmerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "sponsorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "agreedSharePercentage": { "type": "number" },
+        "asset": { "type": "string", "enum": ["BTC", "USDC", "XLM"], "maxLength": 16 },
         "status": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "maxLength": 60 }
       },
@@ -462,12 +465,13 @@
     },
     "WorkerPaymentAgreementRecord": {
       "title": "WorkerPaymentAgreementRecord",
-      "description": "Isolated Soroban escrow for direct worker wages (0% sponsor deduction).",
+      "description": "Isolated direct worker wage settlement record (0% sponsor deduction).",
       "type": "object",
       "properties": {
         "agreementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "farmerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "workerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentAsset": { "type": "string", "enum": ["BTC", "USDC", "XLM"], "maxLength": 16 },
         "paymentStatus": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "maxLength": 60 }
       },
@@ -475,7 +479,7 @@
     },
     "WalletActivationRecord": {
       "title": "WalletActivationRecord",
-      "description": "Stellar account activation and USDC trustline initialization record.",
+      "description": "Historical Stellar account activation archive record.",
       "type": "object",
       "properties": {
         "activationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -488,7 +492,7 @@
     },
     "WalletAuditLog": {
       "title": "WalletAuditLog",
-      "description": "Immutable security audit log for Stellar wallet operations.",
+      "description": "Immutable security audit log for wallet operations.",
       "type": "object",
       "properties": {
         "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -500,7 +504,7 @@
     },
     "AcceptanceFeeRecord": {
       "title": "AcceptanceFeeRecord",
-      "description": "Anti-absconding USDC commitment bond locked by Workers or Farmers upon agreement acceptance.",
+      "description": "Anti-absconding commitment bond (Bitcoin sats + NGN reference) locked by Workers or Farmers upon agreement acceptance.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -512,11 +516,195 @@
         "agreementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "feeAmountNaira": { "type": "number" },
         "feeAmountUsdc": { "type": "number" },
-        "assetCode": { "type": "string", "enum": ["USDC"], "maxLength": 16 },
+        "feeAmountSats": { "type": "number" },
+        "assetCode": { "type": "string", "enum": ["BTC", "USDC"], "maxLength": 16 },
         "status": { "type": "string", "enum": ["Pending Deposit", "Locked in Escrow", "Refunded", "Forfeited (Absconded)", "Disputed"], "maxLength": 40 },
         "createdAt": { "type": "string", "maxLength": 60 }
       },
-      "required": ["id", "ownerId", "obligorId", "obligorRole", "beneficiaryId", "agreementType", "agreementId", "feeAmountNaira", "feeAmountUsdc", "assetCode", "status", "createdAt"]
+      "required": ["id", "ownerId", "obligorId", "obligorRole", "beneficiaryId", "agreementType", "agreementId", "feeAmountNaira", "assetCode", "status", "createdAt"]
+    },
+    "BitcoinWallet": {
+      "title": "BitcoinWallet",
+      "description": "Hybrid Bitcoin & Lightning wallet profile mapped to an authenticated FarmFund user (zero raw private keys or mnemonics stored).",
+      "type": "object",
+      "properties": {
+        "walletId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["Worker", "Farmer", "Supervisor", "Sponsor", "Admin"], "maxLength": 30 },
+        "walletType": { "type": "string", "enum": ["external", "managed", "unconfigured"], "maxLength": 30 },
+        "custodyModel": { "type": "string", "enum": ["external-self-custody", "opt-in-managed-provider", "read-only-monitor"], "maxLength": 40 },
+        "walletAddress": { "type": "string", "maxLength": 120 },
+        "lightningAddressOrPubkey": { "type": "string", "maxLength": 180 },
+        "lightningEnabled": { "type": "boolean" },
+        "network": { "type": "string", "enum": ["mainnet", "testnet", "signet"], "maxLength": 20 },
+        "connectionStatus": { "type": "string", "enum": ["Not Connected", "External Wallet Connected", "Managed Wallet Active", "Pending Consent", "Restricted (Admin Read-Only)"], "maxLength": 40 },
+        "consentAccepted": { "type": "boolean" },
+        "confirmedSats": { "type": "number" },
+        "availableSats": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["walletId", "userId", "role", "walletType", "custodyModel", "walletAddress", "network", "connectionStatus", "consentAccepted", "createdAt", "updatedAt"]
+    },
+    "BitcoinTransaction": {
+      "title": "BitcoinTransaction",
+      "description": "Bitcoin on-chain or Lightning Network transaction record with NGN reference quote and backend Esplora confirmation state.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "walletId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionType": { "type": "string", "maxLength": 60 },
+        "paymentMethod": { "type": "string", "enum": ["lightning", "onchain"], "maxLength": 20 },
+        "network": { "type": "string", "enum": ["mainnet", "testnet", "signet"], "maxLength": 20 },
+        "isSimulatedOrTestnet": { "type": "boolean" },
+        "amountSats": { "type": "number" },
+        "amountNgnReference": { "type": "number" },
+        "blockchainTransactionHash": { "type": "string", "maxLength": 160 },
+        "paymentStatus": { "type": "string", "enum": ["Draft", "Pending Payment", "Payment Detected", "Payment Confirmed", "Withdrawal Requested", "Failed", "Expired", "Cancelled", "Refunded"], "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["transactionId", "userId", "recipientId", "walletId", "transactionType", "paymentMethod", "network", "isSimulatedOrTestnet", "amountSats", "amountNgnReference", "paymentStatus", "createdAt"]
+    },
+    "BitcoinMerchant": {
+      "title": "BitcoinMerchant",
+      "description": "Agricultural merchant accepting Bitcoin on-chain or Lightning Network payments.",
+      "type": "object",
+      "properties": {
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Agricultural input suppliers", "Seed suppliers", "Fertilizer sellers", "Equipment providers", "Produce buyers", "Food sellers", "Transport providers", "Other local services"], "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 150 },
+        "contact": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "bitcoinAddress": { "type": "string", "maxLength": 120 },
+        "lightningAddress": { "type": "string", "maxLength": 180 },
+        "verificationStatus": { "type": "string", "enum": ["Pending Verification", "Verified", "Rejected", "More Information Required"], "maxLength": 40 },
+        "reportedIssuesCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["merchantId", "ownerUserId", "businessName", "category", "location", "contact", "bitcoinAddress", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "MerchantInfoReport": {
+      "title": "MerchantInfoReport",
+      "description": "Report flagging incorrect merchant payment details or business listing info.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["Open", "Reviewed"], "maxLength": 30 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "merchantId", "reporterId", "reason", "status", "createdAt"]
+    },
+    "MerchantPaymentRequest": {
+      "title": "MerchantPaymentRequest",
+      "description": "Short-lived Bitcoin BIP21/BOLT11 payment request for a verified merchant.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payerUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amountNgnReference": { "type": "number" },
+        "amountSats": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["lightning", "onchain"], "maxLength": 20 },
+        "paymentStatus": { "type": "string", "enum": ["Draft", "Pending Payment", "Payment Detected", "Payment Confirmed", "Expired", "Cancelled"], "maxLength": 40 },
+        "verifiedByBackend": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["requestId", "merchantId", "amountNgnReference", "amountSats", "paymentMethod", "paymentStatus", "verifiedByBackend", "createdAt"]
+    },
+    "AcademyLesson": {
+      "title": "AcademyLesson",
+      "description": "Bilingual English & Hausa Bitcoin literacy lesson managed by Administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "number" },
+        "slug": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Bitcoin Basics", "Wallets & Keys", "Lightning & Payments", "Safety & Pricing", "Agriculture & Commerce"], "maxLength": 60 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleHa": { "type": "string", "maxLength": 200 },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "order", "slug", "category", "titleEn", "titleHa", "published", "updatedAt"]
+    },
+    "BitcoinAcademyProgress": {
+      "title": "BitcoinAcademyProgress",
+      "description": "Learner quiz and lesson completion progress per user and lesson.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "progress": { "type": "number" },
+        "completionStatus": { "type": "string", "enum": ["Not Started", "In Progress", "Completed"], "maxLength": 30 },
+        "quizScore": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "userId", "lessonId", "progress", "completionStatus", "quizScore", "updatedAt"]
+    },
+    "ProduceListing": {
+      "title": "ProduceListing",
+      "description": "Harvested agricultural produce listed directly by verified Farmers for Bitcoin purchase.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmerName": { "type": "string", "maxLength": 140 },
+        "farmName": { "type": "string", "maxLength": 150 },
+        "location": { "type": "string", "maxLength": 150 },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Grains & Cereals", "Tubers & Roots", "Vegetables & Fruits", "Livestock & Poultry", "Processed Farm Goods", "Legumes & Oilseeds"], "maxLength": 60 },
+        "unitLabel": { "type": "string", "maxLength": 60 },
+        "availableQuantity": { "type": "number" },
+        "priceNgn": { "type": "number" },
+        "isAvailable": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "farmerId", "farmerName", "farmName", "location", "title", "category", "unitLabel", "availableQuantity", "priceNgn", "isAvailable", "createdAt", "updatedAt"]
+    },
+    "MarketplaceOrder": {
+      "title": "MarketplaceOrder",
+      "description": "Direct Farmer-to-Buyer produce marketplace order settled with Bitcoin.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totalNgnReference": { "type": "number" },
+        "totalSats": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["lightning", "onchain"], "maxLength": 20 },
+        "paymentStatus": { "type": "string", "enum": ["Draft", "Pending Payment", "Payment Detected", "Payment Confirmed", "Withdrawal Requested", "Failed", "Expired", "Cancelled", "Refunded"], "maxLength": 40 },
+        "deliveryStatus": { "type": "string", "enum": ["Draft", "Pending Payment", "Payment Detected", "Payment Confirmed", "Processing", "Ready for Collection", "Shipped", "Delivered", "Cancelled", "Disputed", "Refunded"], "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["orderId", "buyerId", "farmerId", "totalNgnReference", "totalSats", "paymentMethod", "paymentStatus", "deliveryStatus", "createdAt", "updatedAt"]
+    },
+    "ImpactRecord": {
+      "title": "ImpactRecord",
+      "description": "Verified real-world Bitcoin adoption & agricultural impact event (strictly separated from testnet/simulated traffic).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantRole": { "type": "string", "enum": ["Worker", "Farmer", "Supervisor", "Sponsor", "Admin"], "maxLength": 30 },
+        "activityType": { "type": "string", "maxLength": 60 },
+        "verificationStatus": { "type": "string", "enum": ["Verified", "Pending"], "maxLength": 20 },
+        "network": { "type": "string", "enum": ["mainnet", "testnet", "signet"], "maxLength": 20 },
+        "isSimulatedOrTestnet": { "type": "boolean" },
+        "communityId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "participantId", "participantRole", "activityType", "verificationStatus", "network", "isSimulatedOrTestnet", "communityId", "createdAt"]
     }
   },
   "firestore": {
@@ -547,12 +735,22 @@
     "/disputes/{disputeId}": { "schema": { "$ref": "#/entities/DisputeRecord" }, "description": "Mediation disputes reviewed by Admin." },
     "/adminAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Admin verification and oversight audit logs." },
     "/platformSettings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSettings" }, "description": "Platform global settings." },
-    "/userWallets/{walletId}": { "schema": { "$ref": "#/entities/UserWallet" }, "description": "Public Stellar wallet addresses per user/organisation." },
-    "/walletTransactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Verified Stellar Testnet transactions." },
-    "/supportFundingAgreements/{agreementId}": { "schema": { "$ref": "#/entities/SupportFundingAgreementRecord" }, "description": "Soroban escrow funding agreement records." },
-    "/workerPaymentAgreements/{agreementId}": { "schema": { "$ref": "#/entities/WorkerPaymentAgreementRecord" }, "description": "Isolated Soroban worker wage payment escrow records." },
-    "/walletActivationRecords/{activationId}": { "schema": { "$ref": "#/entities/WalletActivationRecord" }, "description": "Stellar account activation records." },
-    "/walletAuditLogs/{logId}": { "schema": { "$ref": "#/entities/WalletAuditLog" }, "description": "Immutable Stellar wallet security audit logs." },
-    "/acceptanceFees/{feeId}": { "schema": { "$ref": "#/entities/AcceptanceFeeRecord" }, "description": "Worker and Farmer anti-absconding USDC acceptance fee escrow bonds." }
+    "/userWallets/{walletId}": { "schema": { "$ref": "#/entities/UserWallet" }, "description": "Historical Stellar archive wallet records (read-only)." },
+    "/walletTransactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Historical Stellar archive transaction records." },
+    "/supportFundingAgreements/{agreementId}": { "schema": { "$ref": "#/entities/SupportFundingAgreementRecord" }, "description": "Sponsor-Farmer funding settlement records." },
+    "/workerPaymentAgreements/{agreementId}": { "schema": { "$ref": "#/entities/WorkerPaymentAgreementRecord" }, "description": "Isolated worker wage payment settlement records." },
+    "/walletActivationRecords/{activationId}": { "schema": { "$ref": "#/entities/WalletActivationRecord" }, "description": "Historical Stellar activation records." },
+    "/walletAuditLogs/{logId}": { "schema": { "$ref": "#/entities/WalletAuditLog" }, "description": "Immutable wallet security audit logs." },
+    "/acceptanceFees/{feeId}": { "schema": { "$ref": "#/entities/AcceptanceFeeRecord" }, "description": "Worker and Farmer anti-absconding commitment bonds (Bitcoin sats + historical USDC)." },
+    "/bitcoinWallets/{walletId}": { "schema": { "$ref": "#/entities/BitcoinWallet" }, "description": "Hybrid Bitcoin & Lightning wallet connections per user." },
+    "/bitcoinTransactions/{transactionId}": { "schema": { "$ref": "#/entities/BitcoinTransaction" }, "description": "Bitcoin on-chain & Lightning settlement ledger with NGN reference rates." },
+    "/bitcoinMerchants/{merchantId}": { "schema": { "$ref": "#/entities/BitcoinMerchant" }, "description": "Bitcoin-accepting agricultural merchant directory." },
+    "/merchantReports/{reportId}": { "schema": { "$ref": "#/entities/MerchantInfoReport" }, "description": "Merchant incorrect-details & verification reports." },
+    "/merchantPaymentRequests/{requestId}": { "schema": { "$ref": "#/entities/MerchantPaymentRequest" }, "description": "Merchant BIP21 and BOLT11 payment requests." },
+    "/academyLessons/{lessonId}": { "schema": { "$ref": "#/entities/AcademyLesson" }, "description": "English & Hausa Bitcoin Academy lessons managed by Admin." },
+    "/academyProgress/{progressId}": { "schema": { "$ref": "#/entities/BitcoinAcademyProgress" }, "description": "Learner quiz scores and lesson completion state." },
+    "/produceListings/{listingId}": { "schema": { "$ref": "#/entities/ProduceListing" }, "description": "Farmer harvest listings available for Bitcoin purchase." },
+    "/marketplaceOrders/{orderId}": { "schema": { "$ref": "#/entities/MarketplaceOrder" }, "description": "Produce marketplace orders settled in Bitcoin/Lightning." },
+    "/impactRecords/{recordId}": { "schema": { "$ref": "#/entities/ImpactRecord" }, "description": "Admin-verified real-world Bitcoin adoption impact records." }
   }
 }

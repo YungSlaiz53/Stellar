@@ -9,15 +9,21 @@ import {
   Sprout,
 } from 'lucide-react';
 import {
+  AcademyLesson,
   AcceptanceFeeRecord,
   AssistanceType,
+  BitcoinAcademyProgress,
+  BitcoinMerchant,
   Conversation,
   DirectMessage,
   FARM_WORK_CATEGORIES,
   FarmerProfile,
+  MarketplaceOrder,
+  MerchantPaymentRequest,
   OrganisationProfile,
   PlatformNotification,
   PlatformUser,
+  ProduceListing,
   ShareArrangementType,
   SponsorFundingAgreement,
   SponsorOffer,
@@ -35,11 +41,14 @@ import {
   WorkerProfile,
   WorkerRequest,
 } from '../types/farmfund';
-import { computeUsdcFromNaira, validateWorkerRequestDraft } from '../utils/farmfundLogic';
+import { validateWorkerRequestDraft } from '../utils/farmfundLogic';
 import { PrimaryRoleTab, RoleDashboardShell } from './RoleDashboardShell';
 import { VerificationBanner } from './VerificationBanner';
 import { MessageRecipientOption, MessagingCenter } from './MessagingCenter';
-import { StellarWalletDashboard, type WalletPaymentPrefill } from './StellarWalletDashboard';
+import { BitcoinWalletDashboard, type WalletPaymentPrefill } from './BitcoinWalletDashboard';
+import { BitcoinAcademy } from './BitcoinAcademy';
+import { ProduceMarketplace } from './ProduceMarketplace';
+import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
 
 interface SponsorDashboardProps {
   user: PlatformUser;
@@ -63,6 +72,12 @@ interface SponsorDashboardProps {
   messages: DirectMessage[];
   notifications: PlatformNotification[];
   unreadCount: number;
+  academyLessons?: AcademyLesson[];
+  academyProgress?: BitcoinAcademyProgress[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  merchants?: BitcoinMerchant[];
+  merchantPaymentRequests?: MerchantPaymentRequest[];
   onSendOfferToFarmer: (draft: {
     farmerId: string;
     title: string;
@@ -138,6 +153,12 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
   messages,
   notifications,
   unreadCount,
+  academyLessons = [],
+  academyProgress = [],
+  produceListings = [],
+  marketplaceOrders = [],
+  merchants = [],
+  merchantPaymentRequests = [],
   onSendOfferToFarmer,
   onRespondToSupportRequest,
   onOpenAgreementModal,
@@ -349,7 +370,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
       workingHours: jobHours.trim(),
       paymentAmountNaira: Number(jobPay) || 0,
       paymentBasis: jobBasis,
-      paymentMethod: 'Embedded Stellar USDC Wallet',
+      paymentMethod: 'Bitcoin / Lightning Wallet',
       acknowledgedWageRule: jobAckWage,
     };
     const err = validateWorkerRequestDraft(draft);
@@ -459,7 +480,8 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                 </h1>
                 <p className="mt-1 text-xs text-[#718071]">
                   Discover farmers and workers, respond to support requests, publish direct farm
-                  work opportunities, coordinate supervision, and fund escrows via Stellar USDC.
+                  work opportunities, coordinate supervision, and fund commitments via Bitcoin &amp;
+                  Lightning.
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-4 rounded-2xl bg-[#F5F8F3] px-5 py-3 text-right">
@@ -583,8 +605,8 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                               openWalletWithPrefill({
                                 recipientUserId: f.userId,
                                 recipientName: `${f.fullName} (${f.farmName})`,
-                                amountUsdc: '100.00',
-                                assetCode: 'USDC',
+                                amountNaira: 150000,
+                                assetCode: 'BTC',
                                 transactionType: 'Farm Sponsorship Disbursement',
                                 memoReference: `Sponsor ${f.farmName}`.slice(0, 28),
                                 purpose: 'FARM_SPONSORSHIP',
@@ -592,7 +614,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                             }
                             className="rounded-xl border border-emerald-700 bg-white px-3.5 py-2 font-bold text-[#116B32] hover:bg-[#EAF6EC]"
                           >
-                            Send Sponsorship (USDC)
+                            Send Sponsorship (BTC)
                           </button>
                           <button
                             type="button"
@@ -1078,54 +1100,50 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                 {workerPayments.length > 0 && (
                   <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
                     <h4 className="text-xs font-bold text-[#243629]">
-                      Post-Work Worker Wage Settlements (USDC · 0% Sponsor Deduction)
+                      Post-Work Worker Wage Settlements (Bitcoin · 0% Sponsor Deduction)
                     </h4>
-                    {workerPayments.map((pay) => {
-                      const wageUsdc = computeUsdcFromNaira(pay.amountNaira).toFixed(2);
-                      return (
-                        <div
-                          key={pay.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F8F3] p-3 text-xs"
-                        >
-                          <span>
-                            <strong>{pay.workerName}</strong> · ₦
-                            {pay.amountNaira.toLocaleString('en-NG')} ({wageUsdc} USDC) —{' '}
-                            <strong className="text-[#116B32]">{pay.status}</strong>
-                          </span>
-                          <div className="flex flex-wrap items-center gap-2">
+                    {workerPayments.map((pay) => (
+                      <div
+                        key={pay.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F8F3] p-3 text-xs"
+                      >
+                        <span>
+                          <strong>{pay.workerName}</strong> · ₦
+                          {pay.amountNaira.toLocaleString('en-NG')} —{' '}
+                          <strong className="text-[#116B32]">{pay.status}</strong>
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWalletWithPrefill({
+                                recipientUserId: pay.workerId,
+                                recipientName: pay.workerName,
+                                amountNaira: pay.amountNaira,
+                                assetCode: 'BTC',
+                                transactionType: 'Worker Wage Payment',
+                                memoReference: `Wage ${pay.jobTitle}`.slice(0, 28),
+                                purpose: 'POST_WORK_WORKER_WAGE',
+                                relatedWorkerPaymentId: pay.id,
+                              })
+                            }
+                            className="rounded-lg border border-emerald-700 bg-white px-3 py-1 font-bold text-[#116B32] hover:bg-[#EAF6EC]"
+                          >
+                            Pay Worker Wage (BTC)
+                          </button>
+                          {pay.status === 'Pending Work Completion' && (
                             <button
                               type="button"
-                              onClick={() =>
-                                openWalletWithPrefill({
-                                  recipientUserId: pay.workerId,
-                                  recipientName: pay.workerName,
-                                  amountUsdc: wageUsdc,
-                                  amountNaira: pay.amountNaira,
-                                  assetCode: 'USDC',
-                                  transactionType: 'Post-Work Worker Wage USDC',
-                                  memoReference: `Wage ${pay.jobTitle}`.slice(0, 28),
-                                  purpose: 'POST_WORK_WORKER_WAGE',
-                                  relatedWorkerPaymentId: pay.id,
-                                })
-                              }
-                              className="rounded-lg border border-emerald-700 bg-white px-3 py-1 font-bold text-[#116B32] hover:bg-[#EAF6EC]"
+                              disabled={busy}
+                              onClick={() => void onInitiateWorkerWagePayment(pay.id)}
+                              className="rounded-lg bg-[#159B42] px-3 py-1 font-bold text-white"
                             >
-                              Pay Worker Wage ({wageUsdc} USDC)
+                              Confirm Work &amp; Pay Wage
                             </button>
-                            {pay.status === 'Pending Work Completion' && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void onInitiateWorkerWagePayment(pay.id)}
-                                className="rounded-lg bg-[#159B42] px-3 py-1 font-bold text-white"
-                              >
-                                Confirm Work &amp; Pay Wage
-                              </button>
-                            )}
-                          </div>
+                          )}
                         </div>
-                      );
-                    })}
+                      </div>
+                    ))}
                   </div>
                 )}
               </section>
@@ -1141,7 +1159,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                     Acceptance Fee &amp; Anti-Absconding Monitor ({acceptanceFees.length})
                   </h2>
                   <p className="mt-1 text-xs text-amber-950">
-                    Farmers and hired Workers lock a 5% refundable USDC commitment bond before work
+                    Farmers and hired Workers lock a 5% refundable Bitcoin commitment bond before work
                     or support begins. Refund 100% upon verified completion, or claim forfeiture if
                     a party absconds / goes into hiding.
                   </p>
@@ -1156,8 +1174,8 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                             <p className="font-bold text-[#243629]">
                               {fee.agreementTitle} · {fee.obligorRole}: {fee.obligorName}
                             </p>
-                            <p className="mt-0.5 font-mono font-bold text-[#116B32]">
-                              Bond: {fee.feeAmountUsdc.toFixed(2)} USDC (₦
+                            <p className="mt-0.5 font-mono font-bold text-[#116B32] tabular-nums">
+                              Bond: {(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats (₦
                               {fee.feeAmountNaira.toLocaleString('en-NG')})
                             </p>
                             {fee.abscondedReason && (
@@ -1179,7 +1197,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                       await onResolveAcceptanceFee(fee.id, 'REFUND_ON_COMPLETION');
                                       setFeedback({
                                         type: 'ok',
-                                        text: `Acceptance fee (${fee.feeAmountUsdc.toFixed(2)} USDC) refunded to ${fee.obligorName}.`,
+                                        text: `Acceptance fee (${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats) refunded to ${fee.obligorName}.`,
                                       });
                                     } catch (err: unknown) {
                                       setFeedback({
@@ -1238,7 +1256,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                     setAbscondReason('');
                                     setFeedback({
                                       type: 'ok',
-                                      text: `Acceptance fee (${fee.feeAmountUsdc.toFixed(2)} USDC) forfeited and Admin mediation log recorded.`,
+                                      text: `Acceptance fee (${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats) forfeited and Admin mediation log recorded.`,
                                     });
                                   } catch (err: unknown) {
                                     setFeedback({
@@ -1280,9 +1298,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                 ) : (
                   <div className="mt-4 space-y-3">
                     {sponsorAgreements.map((agr) => {
-                      const usdcAmt = computeUsdcFromNaira(
-                        agr.contributionValueNaira || 160000
-                      ).toFixed(2);
+                      const principalNgn = agr.contributionValueNaira || 160000;
                       return (
                         <div
                           key={agr.id}
@@ -1314,9 +1330,8 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                   openWalletWithPrefill({
                                     recipientUserId: agr.farmerId,
                                     recipientName: agr.farmerName,
-                                    amountUsdc: usdcAmt,
-                                    amountNaira: agr.contributionValueNaira,
-                                    assetCode: 'USDC',
+                                    amountNaira: principalNgn,
+                                    assetCode: 'BTC',
                                     transactionType: 'Farm Sponsorship Disbursement',
                                     memoReference: `Fund ${agr.requestTitle}`.slice(0, 28),
                                     purpose: 'FARM_SPONSORSHIP',
@@ -1325,7 +1340,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                 }
                                 className="rounded-xl border border-emerald-700 bg-white px-3 py-2 font-bold text-[#116B32] hover:bg-[#EAF6EC]"
                               >
-                                Send Farm Funds (USDC)
+                                Send Farm Funds (BTC)
                               </button>
                               <button
                                 type="button"
@@ -1333,8 +1348,8 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                   openWalletWithPrefill({
                                     recipientUserId: agr.farmerId,
                                     recipientName: agr.farmerName,
-                                    amountUsdc: '50.00',
-                                    assetCode: 'USDC',
+                                    amountNaira: 75000,
+                                    assetCode: 'BTC',
                                     transactionType: 'Post-Work Farmer Settlement',
                                     memoReference: `PostWork ${agr.requestTitle}`.slice(0, 28),
                                     purpose: 'POST_WORK_FARMER_SETTLEMENT',
@@ -1343,7 +1358,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                 }
                                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold text-[#243629] hover:bg-slate-50"
                               >
-                                Pay Farmer After Work (USDC)
+                                Pay Farmer After Work (BTC)
                               </button>
                               {agr.assignedSupervisorId && (
                                 <button
@@ -1353,9 +1368,9 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                       recipientUserId: agr.assignedSupervisorId,
                                       recipientName:
                                         agr.assignedSupervisorName || 'Assigned Supervisor',
-                                      amountUsdc: '15.00',
-                                      assetCode: 'USDC',
-                                      transactionType: 'Supervision Fee USDC',
+                                      amountNaira: 15000,
+                                      assetCode: 'BTC',
+                                      transactionType: 'Supervision Fee Payment',
                                       memoReference: `Supv ${agr.requestTitle}`.slice(0, 28),
                                       purpose: 'SUPERVISION_FEE',
                                       relatedAgreementId: agr.id,
@@ -1363,7 +1378,7 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
                                   }
                                   className="rounded-xl border border-emerald-300 bg-[#EAF6EC] px-3 py-2 font-bold text-[#116B32]"
                                 >
-                                  Pay Supervisor (USDC)
+                                  Pay Supervisor (BTC)
                                 </button>
                               )}
                               {agr.status === 'Active Agreement' && onCompleteSupportAgreement && (
@@ -1514,9 +1529,9 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
             </div>
           )}
 
-          {/* 5. EMBEDDED STELLAR WALLET */}
+          {/* 5. BITCOIN & LIGHTNING WALLET */}
           {subView === 'Wallet' && (
-            <StellarWalletDashboard
+            <BitcoinWalletDashboard
               userId={user.id}
               userName={user.fullName}
               role="Sponsor"
@@ -1530,6 +1545,36 @@ export const SponsorDashboard: React.FC<SponsorDashboardProps> = ({
             />
           )}
         </div>
+      )}
+
+      {primaryTab === 'Academy' && (
+        <BitcoinAcademy
+          userId={user.id}
+          userName={user.fullName}
+          initialLessons={academyLessons}
+          initialProgress={academyProgress}
+          onProgressUpdated={onRefreshSnapshot}
+        />
+      )}
+
+      {primaryTab === 'Marketplace' && (
+        <ProduceMarketplace
+          userId={user.id}
+          role={user.role}
+          listings={produceListings}
+          orders={marketplaceOrders}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
+      )}
+
+      {primaryTab === 'Merchants' && (
+        <BitcoinMerchantNetwork
+          userId={user.id}
+          role={user.role}
+          merchants={merchants}
+          paymentRequests={merchantPaymentRequests}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
       )}
 
       {primaryTab === 'Messages' && (

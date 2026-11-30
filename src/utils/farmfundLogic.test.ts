@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Keypair } from '@stellar/stellar-sdk';
 import {
   acceptSponsorAgreementParty,
   calculateAcceptanceFee,
@@ -24,6 +23,9 @@ import {
   validateWorkerRequestDraft,
 } from './farmfundLogic';
 import { AcceptanceFeeRecord, SponsorFundingAgreement, WorkerPayment } from '../types/farmfund';
+
+const SAMPLE_ED25519_G_ADDRESS = 'GAB2X3Y4Z5A6B7C8D9E0F2G3H4J5K6L7M8N9P0Q2R3S4T5U6V7W2X3Y4';
+const SAMPLE_FAKE_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34KFAKE';
 
 test('30% Sponsor Share calculation works accurately for Produce, Farm Funds, and Standard Support', () => {
   const produceSplit = calculateSponsorThirtyPercentShare({
@@ -189,7 +191,7 @@ test('5 workers at ₦10,000 per worker creates 5 separate USDC wage obligations
   assert.equal(breakdown.sponsorShareDeducted, 0);
 });
 
-test('Official Stellar USDC asset validator accepts genuine Circle USDC and rejects fake USDC issuers', () => {
+test('Historical Stellar USDC asset validator accepts genuine Circle USDC and rejects fake USDC issuers', () => {
   const validTestnet = validateOfficialStellarAsset({
     assetCode: 'USDC',
     assetIssuer: OFFICIAL_STELLAR_USDC_CONFIG.testnetIssuer,
@@ -199,17 +201,17 @@ test('Official Stellar USDC asset validator accepts genuine Circle USDC and reje
 
   const fakeUsdc = validateOfficialStellarAsset({
     assetCode: 'USDC',
-    assetIssuer: Keypair.random().publicKey(),
+    assetIssuer: SAMPLE_FAKE_ISSUER,
     network: 'TESTNET',
   });
   assert.equal(fakeUsdc.valid, false);
 });
 
-test('Stellar public key validation accepts real Ed25519 G-addresses and rejects invalid strings', () => {
-  const kp = Keypair.random();
-  assert.equal(isValidStellarPublicAddress(kp.publicKey()), true);
+test('Historical Stellar public key validation accepts Ed25519 G-addresses and rejects invalid strings', () => {
+  assert.equal(isValidStellarPublicAddress(OFFICIAL_STELLAR_USDC_CONFIG.testnetIssuer), true);
   assert.equal(isValidStellarPublicAddress('G_FAKE_ADDRESS_123'), false);
-  assert.equal(isValidStellarPublicAddress(kp.secret()), false);
+  assert.equal(isValidStellarPublicAddress('SA_NOT_A_PUBLIC_KEY'), false);
+  assert.equal(isValidStellarPublicAddress(SAMPLE_ED25519_G_ADDRESS), false); // contains 0/1/8/9 which fail base32 [A-Z2-7]
 });
 
 test('Soroban escrow state machine enforces dual-party acceptance and prevents double payment', () => {

@@ -1,15 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  AcademyLesson,
   AcceptanceFeeRecord,
   AdminAuditLog,
   AssistanceType,
+  BitcoinAcademyProgress,
+  BitcoinMerchant,
   Conversation,
   DirectMessage,
   DisputeRecord,
   FarmerProfile,
+  MarketplaceOrder,
+  MerchantInfoReport,
+  MerchantPaymentRequest,
   OrganisationProfile,
   PlatformNotification,
   PlatformUser,
+  ProduceListing,
   ProfileVerificationStatus,
   PublicUserRole,
   ShareArrangementType,
@@ -29,6 +36,7 @@ import type {
   WorkerRequest,
 } from './types/farmfund';
 import { logOutUser, signInWithGoogle } from './firebase';
+import { apiJson, clearSessionCredentials, setSessionCredentials } from './utils/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicHomePage } from './components/PublicHomePage';
 import { RoleRegistrationFlow } from './components/RoleRegistrationFlow';
@@ -39,6 +47,7 @@ import { SupervisorDashboard } from './components/SupervisorDashboard';
 import { SponsorDashboard } from './components/SponsorDashboard';
 import { AdminDashboard, type AdminTab } from './components/AdminDashboard';
 import { SponsorAgreementModal } from './components/SponsorAgreementModal';
+import { BitcoinAcademy } from './components/BitcoinAcademy';
 
 const SESSION_STORAGE_KEY = 'farmfund_session_user_id';
 
@@ -67,27 +76,20 @@ interface PlatformSnapshot {
   verificationApplications: VerificationApplication[];
   disputes: DisputeRecord[];
   adminAuditLogs: AdminAuditLog[];
+  academyLessons?: AcademyLesson[];
+  academyProgress?: BitcoinAcademyProgress[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  merchants?: BitcoinMerchant[];
+  merchantReports?: MerchantInfoReport[];
+  merchantPaymentRequests?: MerchantPaymentRequest[];
 }
 
 type PublicView =
   | { kind: 'home' }
+  | { kind: 'academy' }
   | { kind: 'register'; role: PublicUserRole }
   | { kind: 'signin'; mode: 'public' | 'admin' };
-
-async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
-  });
-  const data = (await res.json()) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
-  }
-  return data;
-}
 
 export default function App() {
   const [publicView, setPublicView] = useState<PublicView>({ kind: 'home' });
@@ -100,8 +102,12 @@ export default function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   const applyAuthPayload = useCallback(
-    (user: PlatformUser, rawSnapshot: Record<string, unknown>) => {
-      localStorage.setItem(SESSION_STORAGE_KEY, user.id);
+    (user: PlatformUser, rawSnapshot: Record<string, unknown>, sessionToken?: string) => {
+      if (sessionToken) {
+        setSessionCredentials(user.id, sessionToken);
+      } else {
+        localStorage.setItem(SESSION_STORAGE_KEY, user.id);
+      }
       setCurrentUser(user);
       setSnapshot(rawSnapshot as unknown as PlatformSnapshot);
       setGlobalError(null);
@@ -118,19 +124,25 @@ export default function App() {
       return;
     }
 
-    fetch(`/api/platform/state?userId=${encodeURIComponent(savedId)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { user?: PlatformUser; snapshot?: Record<string, unknown> } | null) => {
+    apiJson<{ user?: PlatformUser; snapshot?: Record<string, unknown>; sessionToken?: string }>(
+      `/api/platform/state?userId=${encodeURIComponent(savedId)}`
+    )
+      .then((data) => {
         if (!active) return;
         if (data?.user && data?.snapshot) {
+          if (data.sessionToken) {
+            setSessionCredentials(data.user.id, data.sessionToken);
+          }
           setCurrentUser(data.user);
           setSnapshot(data.snapshot as unknown as PlatformSnapshot);
         } else {
-          localStorage.removeItem(SESSION_STORAGE_KEY);
+          clearSessionCredentials();
         }
       })
       .catch(() => {
-        // Keep user on homepage cleanly if offline
+        if (active) {
+          clearSessionCredentials();
+        }
       })
       .finally(() => {
         if (active) setRestoringSession(false);
@@ -142,7 +154,7 @@ export default function App() {
   }, []);
 
   const handleSignOut = useCallback(() => {
-    localStorage.removeItem(SESSION_STORAGE_KEY);
+    clearSessionCredentials();
     setCurrentUser(null);
     setSnapshot(null);
     setActiveAgreementModal(null);
@@ -157,6 +169,7 @@ export default function App() {
         const fbUser = cred.user;
         const data = await apiJson<{
           user: PlatformUser;
+          sessionToken?: string;
           snapshot: Record<string, unknown>;
         }>('/api/auth/google-sync', {
           method: 'POST',
@@ -167,7 +180,7 @@ export default function App() {
             role,
           }),
         });
-        applyAuthPayload(data.user, data.snapshot);
+        applyAuthPayload(data.user, data.snapshot, data.sessionToken);
       } catch (err: unknown) {
         setGlobalError(
           err instanceof Error
@@ -593,7 +606,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Logged-Out Routing: Public Homepage, Role Registration, or Sign In */}
+      {/* Logged-Out Routing: Public Homepage, Free Bitcoin Academy, Role Registration, or Sign In */}
       {!currentUser || !snapshot ? (
         publicView.kind === 'register' ? (
           <RoleRegistrationFlow
@@ -610,10 +623,51 @@ export default function App() {
             onAuthenticated={applyAuthPayload}
             onGoogleLogin={handleGoogleLogin}
           />
+        ) : publicView.kind === 'academy' ? (
+          <div className="min-h-screen bg-[#F5F8F3]">
+            <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 backdrop-blur-sm">
+              <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setPublicView({ kind: 'home' })}
+                    className="font-display text-2xl font-bold tracking-tight text-[#116B32] whitespace-nowrap shrink-0"
+                  >
+                    FarmFund
+                  </button>
+                  <span className="hidden sm:inline font-mono text-xs font-semibold text-[#718071] whitespace-nowrap">
+                    · Free Bitcoin Academy
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPublicView({ kind: 'home' })}
+                    className="whitespace-nowrap shrink-0 rounded-xl border border-emerald-900/15 bg-white px-3 py-2 text-xs font-bold text-[#243629] hover:bg-[#EAF6EC]"
+                  >
+                    Back to Home
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPublicView({ kind: 'signin', mode: 'public' })}
+                    className="whitespace-nowrap shrink-0 rounded-xl bg-[#159B42] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#116B32]"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              </div>
+            </header>
+            <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+              <BitcoinAcademy
+                onRequestSignUp={() => setPublicView({ kind: 'register', role: 'Farmer' })}
+              />
+            </main>
+          </div>
         ) : (
           <PublicHomePage
             onSelectRegisterRole={(role) => setPublicView({ kind: 'register', role })}
             onOpenSignIn={(mode = 'public') => setPublicView({ kind: 'signin', mode })}
+            onOpenAcademy={() => setPublicView({ kind: 'academy' })}
           />
         )
       ) : (
@@ -636,6 +690,13 @@ export default function App() {
                 messages={snapshot.messages}
                 notifications={snapshot.notifications}
                 unreadCount={unreadCount}
+                academyLessons={snapshot.academyLessons || []}
+                academyProgress={snapshot.academyProgress || []}
+                produceListings={snapshot.produceListings || []}
+                marketplaceOrders={snapshot.marketplaceOrders || []}
+                merchants={snapshot.merchants || []}
+                merchantPaymentRequests={snapshot.merchantPaymentRequests || []}
+                onRefreshSnapshot={handleRefreshPlatformSnapshot}
                 onApplyForJob={handleApplyForJob}
                 onWithdrawApplication={handleWithdrawApplication}
                 onConfirmWageReceipt={(paymentId) =>
@@ -676,6 +737,12 @@ export default function App() {
                 messages={snapshot.messages}
                 notifications={snapshot.notifications}
                 unreadCount={unreadCount}
+                academyLessons={snapshot.academyLessons || []}
+                academyProgress={snapshot.academyProgress || []}
+                produceListings={snapshot.produceListings || []}
+                marketplaceOrders={snapshot.marketplaceOrders || []}
+                merchants={snapshot.merchants || []}
+                merchantPaymentRequests={snapshot.merchantPaymentRequests || []}
                 onCreateSupportRequest={handleCreateSupportRequest}
                 onRespondToSponsorOffer={handleRespondToSponsorOffer}
                 onOpenAgreementModal={setActiveAgreementModal}
@@ -712,6 +779,13 @@ export default function App() {
                 messages={snapshot.messages}
                 notifications={snapshot.notifications}
                 unreadCount={unreadCount}
+                academyLessons={snapshot.academyLessons || []}
+                academyProgress={snapshot.academyProgress || []}
+                produceListings={snapshot.produceListings || []}
+                marketplaceOrders={snapshot.marketplaceOrders || []}
+                merchants={snapshot.merchants || []}
+                merchantPaymentRequests={snapshot.merchantPaymentRequests || []}
+                onRefreshSnapshot={handleRefreshPlatformSnapshot}
                 onRespondToInvitation={handleRespondToInvitation}
                 onSubmitReport={handleSubmitReport}
                 onUpdateProfile={(patch) => handleUpdateProfile(patch)}
@@ -750,6 +824,12 @@ export default function App() {
                 messages={snapshot.messages}
                 notifications={snapshot.notifications}
                 unreadCount={unreadCount}
+                academyLessons={snapshot.academyLessons || []}
+                academyProgress={snapshot.academyProgress || []}
+                produceListings={snapshot.produceListings || []}
+                marketplaceOrders={snapshot.marketplaceOrders || []}
+                merchants={snapshot.merchants || []}
+                merchantPaymentRequests={snapshot.merchantPaymentRequests || []}
                 onSendOfferToFarmer={handleSendOfferToFarmer}
                 onRespondToSupportRequest={handleRespondToSupportRequest}
                 onOpenAgreementModal={setActiveAgreementModal}
@@ -795,6 +875,12 @@ export default function App() {
               acceptanceFees={snapshot.acceptanceFees || []}
               disputes={snapshot.disputes}
               adminAuditLogs={snapshot.adminAuditLogs}
+              academyLessons={snapshot.academyLessons || []}
+              produceListings={snapshot.produceListings || []}
+              marketplaceOrders={snapshot.marketplaceOrders || []}
+              merchants={snapshot.merchants || []}
+              merchantReports={snapshot.merchantReports || []}
+              onRefreshSnapshot={handleRefreshPlatformSnapshot}
               onReviewSponsorAgreement={setActiveAgreementModal}
               onVerifyUser={handleAdminVerifyUser}
               onResolveDispute={handleResolveDispute}

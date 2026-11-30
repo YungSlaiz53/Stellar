@@ -29,11 +29,13 @@ interface PublicSummaryStats {
 interface PublicHomePageProps {
   onSelectRegisterRole: (role: PublicUserRole) => void;
   onOpenSignIn: (mode?: 'public' | 'admin') => void;
+  onOpenAcademy: () => void;
 }
 
 export const PublicHomePage: React.FC<PublicHomePageProps> = ({
   onSelectRegisterRole,
   onOpenSignIn,
+  onOpenAcademy,
 }) => {
   const [summary, setSummary] = useState<PublicSummaryStats | null>(null);
   const [infoModal, setInfoModal] = useState<'privacy' | 'terms' | 'help' | null>(null);
@@ -95,6 +97,13 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
             >
               Opportunities
             </a>
+            <button
+              type="button"
+              onClick={onOpenAcademy}
+              className="transition-colors duration-200 hover:text-[#116B32] whitespace-nowrap shrink-0"
+            >
+              Bitcoin Academy
+            </button>
             <a
               href="#contact-support"
               className="transition-colors duration-200 hover:text-[#116B32] whitespace-nowrap shrink-0"
@@ -155,6 +164,13 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                   className="inline-flex items-center gap-2 rounded-2xl border border-emerald-900/20 bg-white px-6 py-3.5 text-sm font-bold text-[#243629] transition-all duration-200 hover:bg-[#EAF6EC]"
                 >
                   <span>Sign In</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenAcademy}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-[#159B42]/30 bg-[#EAF6EC] px-5 py-3.5 text-sm font-bold text-[#116B32] transition-all duration-200 hover:bg-[#d8eedc]"
+                >
+                  <span>Free Bitcoin Academy (EN / Hausa)</span>
                 </button>
               </div>
 
@@ -287,7 +303,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                 <h3 className="mt-4 text-base font-bold text-[#243629]">Sponsors</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#718071]">
                   Register as an Individual or Organisation Sponsor to review farmer requests, send
-                  support offers, hire workers, and fund projects via Stellar USDC escrow.
+                  support offers, hire workers, and fund projects via Bitcoin &amp; Lightning wallets.
                 </p>
               </div>
             </div>
@@ -440,10 +456,10 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                   </p>
                 </div>
                 <div className="rounded-2xl bg-[#F5F8F3] p-4">
-                  <p className="text-xs font-bold text-[#116B32]">Embedded Stellar Wallets</p>
+                  <p className="text-xs font-bold text-[#116B32]">Bitcoin &amp; Lightning Wallets</p>
                   <p className="mt-1 text-xs text-[#718071]">
-                    Eligible users receive an embedded Stellar USDC wallet without needing external
-                    browser extensions.
+                    Eligible users get hybrid Bech32 &amp; Lightning wallets or can link self-custody
+                    WebLN / Bitcoin addresses directly.
                   </p>
                 </div>
               </div>
@@ -509,7 +525,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                 <p className="mt-2 text-xs leading-relaxed text-[#718071]">
                   Sponsors review verified farmer profiles and incoming support requests covering
                   funding, certified seeds, fertiliser, irrigation, or machinery, propose explicit
-                  terms, and optionally lock USDC in Soroban escrow.
+                  terms, and settle commitments transparently via Bitcoin &amp; Lightning.
                 </p>
               </div>
             </article>
@@ -572,7 +588,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                 </h2>
                 <p className="mt-2 text-sm text-[#718071]">
                   Reach the FarmFund onboarding desk for government ID verification enquiries,
-                  organisation sponsor setup, or Stellar Testnet wallet guidance.
+                  organisation sponsor setup, Bitcoin Academy access, or wallet guidance.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -710,7 +726,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                   </p>
                   <p>
                     <strong className="text-[#243629]">Sponsors:</strong> Register as an Individual
-                    or Organisation Sponsor to back farmers, post jobs, and manage Stellar escrows.
+                    or Organisation Sponsor to back farmers, post jobs, and manage Bitcoin settlements.
                   </p>
                 </>
               )}

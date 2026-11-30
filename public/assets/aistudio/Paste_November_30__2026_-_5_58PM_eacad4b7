@@ -1,0 +1,1179 @@
+# FARMFUND — COMPLETE BITCOIN MIGRATION & FEATURE EXPANSION
+
+## PROJECT OBJECTIVE
+
+Transform the existing FarmFund application from its current Stellar, Circle USDC and Soroban payment architecture into a Bitcoin-powered agricultural economic ecosystem.
+
+This is an EXISTING APPLICATION MODIFICATION, NOT a new application development project.
+
+You must inspect and work directly within the supplied `Stellar-main` codebase.
+
+The objective is to preserve every existing working feature, workflow, dashboard, design element and database relationship while replacing the Stellar payment infrastructure with Bitcoin and adding the missing functionality required to establish a Bitcoin-enabled agricultural circular economy.
+
+### Product vision
+
+FarmFund connects farmers, agricultural workers, supervisors, sponsors and agricultural businesses.
+
+The platform will enable these participants to learn about Bitcoin, receive payments, purchase agricultural products and services, pay workers and transact with participating local merchants.
+
+Bitcoin will become the primary settlement currency for the FarmFund economic network.
+
+NGN will remain available for pricing, accounting, display and supported local-currency settlement.
+
+---
+
+# PART 1: EXISTING CODEBASE — PRESERVE IT
+
+The supplied codebase currently uses:
+
+- React 19 and TypeScript.
+- Vite.
+- Express and TypeScript backend.
+- Firebase Authentication.
+- Firestore database.
+- Firestore security rules.
+- Existing platform state management.
+- Existing role-based dashboards.
+- Existing Rust Soroban escrow contract.
+- Stellar SDK.
+- Circle USDC integration.
+- QR code generation.
+- Existing responsive UI and animations.
+
+Existing important files include:
+
+- `src/App.tsx`
+- `src/types/farmfund.ts`
+- `src/firebase.ts`
+- `platformStore.ts`
+- `server.ts`
+- `firestore.rules`
+- `src/components/AdminDashboard.tsx`
+- `src/components/FarmerDashboard.tsx`
+- `src/components/WorkerDashboard.tsx`
+- `src/components/SupervisorDashboard.tsx`
+- `src/components/SponsorDashboard.tsx`
+- `src/components/StellarWalletDashboard.tsx`
+- `src/components/RoleRegistrationFlow.tsx`
+- `src/components/SponsorAgreementModal.tsx`
+- `src/components/MessagingCenter.tsx`
+- `src/utils/farmfundLogic.ts`
+- `contracts/farmfund_escrow/src/lib.rs`
+
+Read and understand the existing implementations before editing.
+
+## Non-negotiable preservation rules
+
+1. Do not redesign the entire application.
+2. Do not remove existing dashboards.
+3. Do not remove existing role-based access.
+4. Do not remove existing authentication.
+5. Do not remove Firebase integration.
+6. Do not remove existing farmer and sponsor agreements.
+7. Do not remove the 30% sponsor contribution model.
+8. Do not remove worker job applications or wage agreements.
+9. Do not remove supervision, verification or reporting.
+10. Do not remove messaging or notifications.
+11. Do not remove existing dispute management.
+12. Do not remove administrative controls.
+13. Do not replace working functionality with static mockups.
+14. Do not introduce unnecessary new user roles.
+15. Do not break existing Firestore data structures unnecessarily.
+
+Preserve the existing design language, navigation, component structure, typography, colors, responsive layouts and animations.
+
+Only extend or modify existing interfaces where necessary.
+
+---
+
+# PART 2: EXISTING USER ROLES
+
+Preserve the five existing platform roles.
+
+### 1. Farmer
+
+Existing functionality:
+- Farmer registration and profile.
+- Farm information.
+- Agricultural support requests.
+- Sponsor discovery.
+- Sponsor offers and agreements.
+- Job creation.
+- Worker recruitment.
+- Farm management.
+- Wallet access.
+
+New functionality:
+- Bitcoin wallet.
+- Receive Bitcoin from buyers and sponsors.
+- Pay workers in Bitcoin.
+- Pay participating agricultural suppliers.
+- List farm produce for sale.
+- Track Bitcoin income and expenditure.
+
+### 2. Worker
+
+Existing functionality:
+- Worker registration.
+- Profile and skills.
+- Browse available jobs.
+- Apply for jobs.
+- Job agreements.
+- Work completion.
+- Wage records.
+- Wallet access.
+
+New functionality:
+- Receive Bitcoin wages.
+- Generate Bitcoin and Lightning payment requests.
+- View payment receipts.
+- Learn Bitcoin wallet safety.
+- View Bitcoin earnings and transaction history.
+
+Preserve the existing rule that workers receive 100% of their agreed wages, with 0% sponsor deduction.
+
+### 3. Supervisor
+
+Existing functionality:
+- Supervisor profile.
+- Farm assignments.
+- Agricultural inspections.
+- Work verification.
+- Progress reports.
+- Dispute support.
+- Wallet access where applicable.
+
+New functionality:
+- Verify payment-related work milestones.
+- View relevant Bitcoin settlement status.
+- Monitor agricultural activity without gaining access to other users' private wallet credentials.
+
+### 4. Sponsor
+
+Existing functionality:
+- Individual and organisational sponsor accounts.
+- Sponsor profiles.
+- Funding opportunities.
+- Support offers.
+- Sponsor agreements.
+- Funding records.
+- Farm support monitoring.
+- Wallet access.
+
+New functionality:
+- Fund eligible agricultural support agreements using Bitcoin.
+- View Bitcoin payment records.
+- Track funding disbursements.
+- Purchase agricultural produce.
+- Monitor project expenditure and funding milestones.
+
+Preserve the existing distinction between individual and organisational sponsors.
+
+### 5. Administrator
+
+Preserve existing administrative functionality.
+
+Extend the admin dashboard with:
+- Bitcoin payment monitoring.
+- Wallet integration health.
+- Merchant verification.
+- Bitcoin Academy content management.
+- Community adoption monitoring.
+- Payment dispute monitoring.
+- Grant impact reporting.
+- Transaction audit records.
+
+Administrators must remain read-only for users' commercial wallet balances and must not gain permission to initiate transfers or access wallet private keys.
+
+---
+
+# PART 3: REPLACE STELLAR WITH BITCOIN
+
+This is the most important technical migration.
+
+The current wallet implementation is built around:
+- `@stellar/stellar-sdk`
+- Stellar public keys.
+- Stellar account activation.
+- Circle USDC trustlines.
+- Stellar Horizon.
+- Soroban escrow.
+- Stellar payment endpoints.
+- USDC wallet balances.
+
+Replace the active payment infrastructure with Bitcoin.
+
+Do not merely change the frontend labels.
+
+## A. Hybrid wallet architecture
+
+Implement two supported wallet experiences.
+
+### Option 1: User-controlled wallet
+
+Allow users to connect a supported external Bitcoin wallet.
+
+Requirements:
+- Support an appropriate Bitcoin wallet connection protocol.
+- Support Bitcoin and Lightning where the chosen wallet supports them.
+- Generate payment requests.
+- Allow users to approve outgoing transactions from their own wallet.
+- Never request or store external wallet seed phrases.
+- Never request external wallet private keys.
+- Display connected wallet status.
+
+### Option 2: Optional managed wallet
+
+Allow users to opt into a managed wallet/payment experience through a reputable Bitcoin wallet infrastructure provider.
+
+Requirements:
+- Explicit user consent.
+- Clear explanation of custody and withdrawal conditions.
+- Secure provider-side key management.
+- Backend-only API credentials.
+- Authenticated user-wallet mapping.
+- Withdrawal functionality where supported.
+- Transaction monitoring.
+- Audit records.
+
+Do not implement fake non-custodial functionality using a generated address that the user cannot actually control.
+
+Do not store private keys or recovery phrases in Firestore, localStorage, sessionStorage or client-side application state.
+
+Use a suitable provider integration and document the custody model.
+
+## B. Bitcoin payment infrastructure
+
+Use:
+- Bitcoin mainnet and testnet or signet configurations.
+- Lightning Network for everyday payments.
+- On-chain Bitcoin for supported transactions.
+- Backend payment verification.
+- Provider webhooks.
+- Idempotency keys.
+
+Keep network configuration separate from application logic.
+
+Start in a test environment.
+
+Do not activate mainnet payments automatically.
+
+## C. Wallet interface
+
+Replace the existing Stellar wallet component with a Bitcoin wallet experience.
+
+Suggested component:
+
+`src/components/BitcoinWalletDashboard.tsx`
+
+Preserve the useful layout and payment functionality of the existing `StellarWalletDashboard.tsx`.
+
+Wallet interface must include:
+
+1. Wallet overview.
+2. Available Bitcoin balance.
+3. Pending payment balance.
+4. Connected wallet information.
+5. Bitcoin network status.
+6. Send Bitcoin.
+7. Receive Bitcoin.
+8. Lightning payment request.
+9. QR code generation.
+10. Transaction history.
+11. Payment receipts.
+12. Withdrawal functionality where supported.
+13. NGN equivalent display.
+14. Payment status.
+15. Custody information.
+
+Display balances in BTC and satoshis.
+
+Display NGN estimates separately.
+
+Clearly distinguish:
+- Available balance.
+- Pending payments.
+- Escrowed funds.
+- Confirmed transactions.
+
+Never display simulated balances as actual blockchain balances.
+
+## D. Bitcoin payment endpoints
+
+Replace the active `/api/stellar/*` payment architecture with an appropriately structured Bitcoin API.
+
+Suggested endpoints:
+
+- `POST /api/bitcoin/wallet/provision`
+- `GET /api/bitcoin/wallet/:userId`
+- `POST /api/bitcoin/wallet/connect`
+- `POST /api/bitcoin/payment/create`
+- `POST /api/bitcoin/payment/send`
+- `POST /api/bitcoin/payment/withdraw`
+- `GET /api/bitcoin/payment/:paymentId`
+- `GET /api/bitcoin/transactions/:userId`
+- `POST /api/bitcoin/webhooks/:provider`
+- `GET /api/bitcoin/rate/ngn`
+- `GET /api/bitcoin/network/status`
+
+These are suggested API contracts. Adapt them to the existing server architecture.
+
+All sensitive payment operations must happen server-side or through explicit external wallet approval.
+
+Validate every request.
+
+Verify payment provider webhooks cryptographically.
+
+Use idempotency protection to prevent duplicate payments.
+
+Never mark a payment as completed merely because the frontend says it succeeded.
+
+---
+
+# PART 4: BITCOIN AND NGN PRICING
+
+Bitcoin is the primary settlement currency.
+
+However, FarmFund serves Nigerian agricultural communities, so NGN pricing must remain available.
+
+Implement dual-currency pricing.
+
+Examples:
+
+- Farm produce: ₦50,000.
+- Bitcoin equivalent: calculated from a current exchange-rate quote.
+- Worker wage: ₦10,000.
+- Bitcoin equivalent: calculated at payment time.
+
+Requirements:
+
+1. Allow users to enter agricultural prices in NGN.
+2. Display an estimated BTC equivalent.
+3. Fetch exchange-rate quotes from a configurable reliable source.
+4. Record the exchange rate used when creating a payment.
+5. Record the BTC amount actually requested and paid.
+6. Store NGN reference values for accounting.
+7. Store quote timestamp and expiry.
+8. Clearly display exchange-rate changes.
+9. Never assume an old quote is still valid.
+10. Never silently alter agreed payment amounts.
+
+Use integer satoshis for Bitcoin calculations. Never use floating-point arithmetic for actual BTC settlement.
+
+## NGN settlement
+
+Support local-currency settlement only through a properly configured and authorized payment or conversion provider.
+
+Do not claim that Bitcoin has been converted into NGN when no conversion has occurred.
+
+Keep NGN settlement disabled until a compliant provider is configured.
+
+Provide clear status for:
+- Bitcoin payment received.
+- Conversion requested.
+- Conversion pending.
+- NGN settlement completed.
+- Conversion failed.
+
+Do not promise guaranteed exchange rates or automatic bank withdrawals without a real provider integration.
+
+---
+
+# PART 5: SPONSOR AND WORKER ESCROW MIGRATION
+
+The existing application has separate financial agreements.
+
+Preserve that separation.
+
+### A. Sponsor-to-Farmer support escrow
+
+Preserve:
+- Sponsor funding agreements.
+- 30% farm produce share.
+- 30% farm funds share.
+- Existing contribution calculations.
+- Agreement acceptance.
+- Funding milestones.
+- Farmer approval.
+- Release and refund processes.
+- Dispute handling.
+
+Migrate the settlement mechanism to a Bitcoin-compatible implementation.
+
+### B. Farmer-to-Worker wage escrow
+
+Preserve:
+- Worker job agreements.
+- Agreed wage amounts.
+- Payment basis.
+- Work verification.
+- Farmer confirmation.
+- Worker confirmation.
+- Wage release.
+- 0% sponsor deduction.
+
+Workers must receive their full agreed wages.
+
+### C. Important Bitcoin escrow architecture
+
+Do not assume Bitcoin Lightning payments are automatically escrowed.
+
+Research and choose an appropriate tested implementation for the required custody and release guarantees.
+
+Possible approaches include:
+- Provider-supported escrow.
+- Bitcoin multisignature arrangements.
+- Suitable Bitcoin script-based conditional settlement.
+- A properly implemented and audited Bitcoin escrow infrastructure.
+
+Select the safest architecture that can actually be implemented and maintained.
+
+Do not fake escrow with a Firestore balance.
+
+Do not mark funds as locked unless the payment infrastructure confirms that the funds are genuinely secured.
+
+Do not migrate the existing Soroban contract into a fake Bitcoin smart contract.
+
+Preserve historical Soroban records for audit and reconciliation. Disable new Stellar escrow operations after the verified migration, rather than deleting historical records.
+
+### D. Acceptance fees
+
+Inspect the existing acceptance-fee implementation.
+
+Preserve its existing business rules and terminal-state protections.
+
+Migrate its payment asset to Bitcoin only after confirming how the existing fee is used and who receives it.
+
+Do not introduce new fees or deductions.
+
+---
+
+# PART 6: NEW FEATURE — FARMFUND BITCOIN ACADEMY
+
+This is a new feature.
+
+Create a dedicated Bitcoin Academy accessible to all relevant users.
+
+Suggested component:
+
+`src/components/BitcoinAcademy.tsx`
+
+### Learning sections
+
+1. Introduction to Bitcoin.
+2. Why Bitcoin exists.
+3. Understanding Bitcoin wallets.
+4. Understanding public addresses.
+5. Bitcoin versus traditional money.
+6. Bitcoin versus Lightning.
+7. Sending Bitcoin.
+8. Receiving Bitcoin.
+9. Understanding transaction fees.
+10. Bitcoin price volatility.
+11. Wallet security.
+12. Recognising scams.
+13. Safe use of Bitcoin for agricultural payments.
+14. Understanding NGN and BTC conversion.
+
+### Learning experience
+
+Include:
+- Beginner-friendly lessons.
+- Short explanations.
+- Illustrations.
+- Step-by-step guides.
+- Quizzes.
+- Learning progress.
+- Completion certificates or badges.
+- Practical demonstrations.
+
+Support English and Hausa.
+
+Make educational content accessible on low-bandwidth devices.
+
+Do not require a wallet before someone can learn.
+
+Do not present Bitcoin as a guaranteed investment or source of profit.
+
+The purpose is informed, voluntary and safe practical use.
+
+### Admin controls
+
+Allow administrators to:
+- Create lessons.
+- Edit lesson content.
+- Publish and unpublish lessons.
+- Organise categories.
+- Add educational images.
+- Manage quizzes.
+- Monitor completion statistics.
+
+---
+
+# PART 7: NEW FEATURE — AGRICULTURAL PRODUCE MARKETPLACE
+
+Inspect the existing application first.
+
+If complete buyer-facing produce listing and checkout functionality does not already exist, implement it.
+
+Suggested component:
+
+`src/components/ProduceMarketplace.tsx`
+
+### Farmer marketplace features
+
+Farmers can:
+- Create produce listings.
+- Upload produce photographs.
+- Add produce names.
+- Select agricultural categories.
+- Enter available quantities.
+- Set prices in NGN.
+- Display BTC equivalents.
+- Update availability.
+- Manage orders.
+- Confirm fulfilment.
+
+### Buyer features
+
+Allow authenticated users to browse agricultural produce.
+
+Buyers can:
+- Search for produce.
+- Filter by category.
+- View farmer profiles.
+- View prices.
+- Place orders.
+- Pay using Bitcoin.
+- Receive payment confirmation.
+- Track order status.
+- Confirm delivery or collection.
+
+Do not create a sixth global user role unnecessarily.
+
+Implement buyer capabilities using existing user roles and permissions.
+
+### Order management
+
+Use clear order states:
+
+- Draft.
+- Pending Payment.
+- Payment Detected.
+- Payment Confirmed.
+- Processing.
+- Ready for Collection.
+- Shipped.
+- Delivered.
+- Cancelled.
+- Disputed.
+- Refunded.
+
+Only confirm payment after backend verification.
+
+Preserve existing farm support and sponsorship workflows. The marketplace must be a separate commercial workflow.
+
+---
+
+# PART 8: NEW FEATURE — BITCOIN MERCHANT NETWORK
+
+Create a directory of participating agricultural and community merchants.
+
+Suggested component:
+
+`src/components/BitcoinMerchantNetwork.tsx`
+
+### Merchant registration
+
+Allow eligible businesses to register:
+
+- Business name.
+- Business category.
+- Contact details.
+- Business location.
+- Description.
+- Payment methods supported.
+- Bitcoin address or supported payment integration.
+- Lightning payment support.
+- Verification status.
+
+### Merchant directory
+
+Allow users to:
+- Browse participating merchants.
+- Search businesses.
+- Filter by category.
+- View merchant details.
+- See accepted payment methods.
+- Generate or request a Bitcoin payment.
+- Report incorrect merchant information.
+
+### Merchant categories
+
+Include:
+- Agricultural input suppliers.
+- Seed suppliers.
+- Fertilizer sellers.
+- Equipment providers.
+- Produce buyers.
+- Food sellers.
+- Transport providers.
+- Other local services.
+
+### Merchant dashboard
+
+Merchants should be able to:
+- Manage their profiles.
+- Create payment requests.
+- Generate QR codes.
+- Confirm provider-verified payments.
+- Review transaction history.
+
+Merchants must not be allowed to manually mark an unverified payment as successfully received.
+
+---
+
+# PART 9: NEW FEATURE — COMMUNITY IMPACT DASHBOARD
+
+Create an impact dashboard for administrators.
+
+Suggested component:
+
+`src/components/BitcoinImpactDashboard.tsx`
+
+The dashboard must measure real community adoption.
+
+Track:
+
+### Education
+- People enrolled in Bitcoin Academy.
+- Lessons completed.
+- Wallet safety training completed.
+- Participants who understand basic payment procedures.
+
+### Bitcoin adoption
+- Users with active wallet connections.
+- Users who have received Bitcoin.
+- Users who have sent Bitcoin.
+- Users who have completed real economic payments.
+- Repeat participants.
+
+### Agricultural economy
+- Farmers receiving Bitcoin for produce.
+- Workers receiving Bitcoin wages.
+- Agricultural suppliers receiving Bitcoin.
+- Participating merchants.
+- Completed buyer transactions.
+- Verified economic activity.
+
+### Reporting
+
+Include:
+- Date filters.
+- Monthly reports.
+- Community-level reports.
+- CSV export.
+- Grant reporting summaries.
+- Actual versus target indicators.
+
+Distinguish unique users from transaction counts.
+
+Do not count wallet creation, app downloads or test transactions as real-world economic adoption.
+
+Exclude testnet and simulated transactions from impact reporting.
+
+Do not expose private financial information in public dashboards.
+
+---
+
+# PART 10: FIREBASE AND DATA MODEL MIGRATION
+
+Preserve the existing Firestore architecture and security rules.
+
+Inspect:
+- `src/types/farmfund.ts`
+- `platformStore.ts`
+- `firestore.rules`
+- `DRAFT_firestore.rules`
+- `firestore.rules.test.ts`
+
+Extend the existing data models carefully.
+
+Introduce new Bitcoin-specific models where appropriate.
+
+Suggested records:
+
+### Bitcoin wallet
+
+- userId
+- walletType
+- custodyModel
+- provider
+- walletAddress
+- lightningEnabled
+- network
+- connectionStatus
+- createdAt
+- updatedAt
+
+Never store raw private keys or seed phrases.
+
+### Bitcoin transaction
+
+- transactionId
+- userId
+- recipientId
+- transactionType
+- paymentMethod
+- amountSats
+- amountBtcDisplay
+- amountNgnReference
+- exchangeRate
+- quoteTimestamp
+- providerReference
+- blockchainTransactionHash
+- paymentStatus
+- createdAt
+- confirmedAt
+
+### Bitcoin merchant
+
+- merchantId
+- businessName
+- category
+- location
+- contact
+- paymentCapabilities
+- verificationStatus
+- createdAt
+
+### Bitcoin Academy progress
+
+- userId
+- lessonId
+- progress
+- completionStatus
+- quizScore
+- completedAt
+
+### Marketplace order
+
+- orderId
+- buyerId
+- farmerId
+- produceItems
+- totalNgnReference
+- totalSats
+- paymentReference
+- paymentStatus
+- deliveryStatus
+- createdAt
+
+### Impact records
+
+- participantId
+- activityType
+- activityDate
+- verificationStatus
+- associatedTransactionId
+- communityId
+
+Use proper Firestore indexes where needed.
+
+Ensure database rules enforce:
+- User ownership.
+- Role permissions.
+- Agreement-party access.
+- Admin restrictions.
+- Immutable financial records.
+- Verified payment transitions.
+- No unauthorized balance modifications.
+
+All financial balance changes must be derived from verified payment records, not arbitrary client-side writes.
+
+Use server-side authorization for privileged operations.
+
+---
+
+# PART 11: PAYMENT SECURITY AND FRAUD PREVENTION
+
+This application handles real money. Security is essential.
+
+Implement:
+
+1. Firebase authenticated backend requests.
+2. Server-side role verification.
+3. Secure provider API authentication.
+4. Signed webhook verification.
+5. Idempotency protection.
+6. Duplicate payment detection.
+7. Transaction amount verification.
+8. Recipient verification.
+9. Payment expiry.
+10. Confirmation requirements appropriate to the payment type.
+11. Rate limiting.
+12. Audit logging.
+13. Dispute management.
+14. Withdrawal authorization.
+15. Secure error handling.
+
+Do not:
+- Trust frontend payment status.
+- Store private keys in Firestore.
+- Expose provider API secrets.
+- Allow administrators to transfer users' money.
+- Mark unpaid orders as completed.
+- Allow users to modify confirmed transaction records.
+- Use mock balances in production.
+- Expose sensitive transaction information to unrelated users.
+
+For Lightning, distinguish provider-confirmed settlement from on-chain confirmation.
+
+For on-chain transactions, use the appropriate network confirmation policy.
+
+---
+
+# PART 12: UI AND USER EXPERIENCE
+
+Preserve the existing FarmFund visual identity.
+
+Do not introduce an unrelated design system.
+
+Maintain:
+- Existing green and white agricultural theme.
+- Existing cards and rounded components.
+- Existing sidebar and navigation structure.
+- Existing responsive layouts.
+- Existing dashboard arrangements.
+- Existing animations.
+- Existing typography.
+- Existing image assets.
+
+Integrate new functionality naturally.
+
+### Navigation additions
+
+Add appropriate navigation items:
+
+- Bitcoin Academy.
+- Produce Marketplace.
+- Merchant Network.
+
+Integrate Bitcoin wallet access into the existing Wallet navigation.
+
+Add the Bitcoin Impact Dashboard to Admin navigation.
+
+Do not create duplicate wallet pages for different roles.
+
+### Responsive requirements
+
+All new features must work on:
+- Desktop.
+- Tablet.
+- Mobile.
+
+Make payment actions clear and accessible.
+
+Include:
+- Loading states.
+- Empty states.
+- Error messages.
+- Success notifications.
+- Confirmation dialogs.
+- Payment pending states.
+- Network failure states.
+
+Support low-bandwidth environments.
+
+---
+
+# PART 13: LOCAL COMMUNITY AND ACCESSIBILITY
+
+FarmFund will initially target underserved agricultural communities in Nigeria.
+
+Build the platform with:
+
+- English.
+- Hausa.
+- NGN price display.
+- Mobile-first layouts.
+- Low-bandwidth educational content.
+- Clear Bitcoin instructions.
+- Simple payment interfaces.
+- Accessible QR payment flows.
+
+Design educational experiences for people who may have never used cryptocurrency before.
+
+Do not assume every farmer owns a smartphone with continuous internet access.
+
+Allow educational materials to be cached where practical, without caching sensitive wallet secrets.
+
+---
+
+# PART 14: ENVIRONMENT VARIABLES AND CONFIGURATION
+
+Replace active Stellar configuration with a Bitcoin configuration.
+
+Update `.env.example`.
+
+Suggested configuration:
+
+BITCOIN_NETWORK=
+BITCOIN_PROVIDER=
+BITCOIN_PROVIDER_API_KEY=
+BITCOIN_PROVIDER_WEBHOOK_SECRET=
+BITCOIN_RPC_URL=
+BITCOIN_RPC_USERNAME=
+BITCOIN_RPC_PASSWORD=
+LIGHTNING_ENABLED=
+LIGHTNING_PROVIDER=
+LIGHTNING_API_KEY=
+LIGHTNING_WEBHOOK_SECRET=
+NGN_RATE_PROVIDER=
+NGN_ONRAMP_ENABLED=
+NGN_ONRAMP_PROVIDER=
+NGN_ONRAMP_API_KEY=
+APP_URL=
+
+These are configuration placeholders, not credentials.
+
+Use server-only environment variables for private credentials.
+
+Do not put secret variables behind the `VITE_` prefix.
+
+Document all required variables and setup steps.
+
+Do not hardcode API credentials or production wallet addresses.
+
+---
+
+# PART 15: STELLAR DECOMMISSIONING AND DATA PRESERVATION
+
+The existing application contains Stellar-specific implementation.
+
+Migrate carefully.
+
+1. Identify all Stellar SDK dependencies.
+2. Identify all USDC calculations.
+3. Identify all wallet endpoints.
+4. Identify all Soroban escrow interactions.
+5. Identify all Stellar wallet components.
+6. Identify all Firestore Stellar fields.
+7. Identify all tests relying on Stellar.
+8. Identify all historical transaction records.
+
+After the Bitcoin implementation is functional:
+
+- Remove active Stellar payment functionality from the user experience.
+- Remove obsolete Stellar wallet provisioning.
+- Remove new USDC payment creation.
+- Remove Stellar testnet swap operations.
+- Disable new Soroban escrow creation.
+- Preserve historical transaction records.
+- Preserve old agreement references.
+- Preserve audit history.
+- Preserve migration traceability.
+
+Do not delete historical financial records.
+
+Do not remove the old Soroban contract or its documentation until the migration has been reviewed and historical references are safely preserved.
+
+Update README.md to describe the new Bitcoin architecture.
+
+Remove obsolete dependencies only after confirming nothing else uses them.
+
+---
+
+# PART 16: IMPLEMENTATION ORDER
+
+Work in phases.
+
+Do not attempt to replace the entire application in one uncontrolled change.
+
+### PHASE 1 — Codebase audit
+
+- Inspect all files.
+- Map existing functionality.
+- Identify Stellar dependencies.
+- Identify existing database structures.
+- Identify incomplete or duplicated features.
+- Produce a migration plan.
+
+Do not start redesigning the application.
+
+### PHASE 2 — Bitcoin foundation
+
+- Design hybrid wallet architecture.
+- Select appropriate provider integrations.
+- Implement wallet connection.
+- Implement optional managed wallet functionality.
+- Implement BTC and satoshi calculations.
+- Implement NGN price display.
+- Implement backend payment verification.
+- Implement Bitcoin transaction records.
+
+### PHASE 3 — Existing workflow migration
+
+- Integrate Bitcoin into Farmer Dashboard.
+- Integrate Bitcoin into Worker Dashboard.
+- Integrate Bitcoin into Sponsor Dashboard.
+- Integrate Bitcoin into Supervisor Dashboard where required.
+- Extend Admin Dashboard.
+- Migrate sponsor funding payments.
+- Migrate worker wage payments.
+- Implement and test appropriate escrow infrastructure.
+
+### PHASE 4 — New community features
+
+- Build Bitcoin Academy.
+- Build Produce Marketplace if not already present.
+- Build Merchant Network.
+- Build Community Impact Dashboard.
+
+### PHASE 5 — Security and data migration
+
+- Update TypeScript models.
+- Update backend endpoints.
+- Update Firestore rules.
+- Add required indexes.
+- Add migration scripts.
+- Preserve existing records.
+- Add audit logs.
+- Test authorization.
+
+### PHASE 6 — Testing and stabilization
+
+- Run TypeScript checks.
+- Run existing tests.
+- Add new tests.
+- Run production builds.
+- Test all role dashboards.
+- Test real testnet payment workflows.
+- Test failed payment scenarios.
+- Test duplicate payment prevention.
+- Test wallet connection failures.
+- Test escrow release and refund conditions.
+- Test NGN quote expiry.
+- Test Firestore security.
+
+---
+
+# PART 17: REQUIRED ACCEPTANCE CRITERIA
+
+The work is not complete until the following are satisfied.
+
+### Existing application
+
+- All five existing roles still work.
+- Existing registration and authentication work.
+- Existing dashboards remain functional.
+- Existing agricultural support requests work.
+- Existing sponsor agreements work.
+- The 30% produce/farm-funds model remains intact.
+- Worker wages retain 0% sponsor deduction.
+- Existing messaging works.
+- Existing supervision works.
+- Existing verification works.
+- Existing administration works.
+- Existing historical records remain accessible.
+
+### Bitcoin
+
+- Users can connect a supported external wallet.
+- Optional managed wallet integration works.
+- Users can generate real Bitcoin payment requests.
+- Users can send Bitcoin through supported wallet integrations.
+- Users can receive Bitcoin.
+- Lightning payments work where configured.
+- Payment status is verified server-side.
+- Transaction records are accurate.
+- NGN estimates work.
+- Expired exchange-rate quotes cannot be silently reused.
+- Failed payments do not create false balances.
+
+### Agricultural economy
+
+- Farmers can receive produce payments.
+- Workers can receive wage payments.
+- Sponsors can fund eligible agreements.
+- Participating merchants can receive Bitcoin.
+- Buyers can purchase produce.
+- The application records completed economic activity.
+
+### Education and impact
+
+- Bitcoin Academy lessons work.
+- Learning progress is saved.
+- Hausa and English content are supported.
+- Merchant registration works.
+- Merchant verification works.
+- Adoption metrics are accurate.
+- Impact reports exclude test transactions.
+
+### Security
+
+- No private keys are exposed.
+- No unauthenticated financial endpoints exist.
+- Firestore permissions are enforced.
+- Duplicate payment submissions are prevented.
+- Payment webhooks are verified.
+- Financial records cannot be silently altered.
+
+---
+
+# PART 18: FINAL DELIVERY REQUIREMENTS
+
+When development is complete, provide:
+
+1. A summary of the existing features preserved.
+2. A summary of the new features implemented.
+3. A list of files created.
+4. A list of files modified.
+5. A list of Stellar components replaced or deprecated.
+6. The selected Bitcoin wallet provider and integration approach.
+7. The selected Lightning payment provider.
+8. The escrow architecture and its limitations.
+9. Required environment variables.
+10. Firebase configuration changes.
+11. Database migration instructions.
+12. Test results.
+13. Build results.
+14. Known limitations.
+15. Testnet setup instructions.
+16. Mainnet activation checklist.
+
+Clearly distinguish between:
+- Fully implemented features.
+- Features requiring provider credentials.
+- Features requiring external approvals.
+- Features that are still prototypes.
+
+Never claim a feature is working if it has not been tested.
+
+---
+
+# FINAL DEVELOPMENT INSTRUCTION
+
+You are modifying an existing production-oriented agricultural platform.
+
+Your first responsibility is to understand and preserve what already works.
+
+Do not start from scratch.
+
+Do not replace existing functionality with mock data.
+
+Do not redesign the entire UI.
+
+Do not delete existing business logic.
+
+Do not create unnecessary new roles.
+
+Do not sacrifice existing agricultural workflows to add Bitcoin.
+
+Build Bitcoin into the existing FarmFund ecosystem in a secure, modular and maintainable way.
+
+The final application must demonstrate a real Bitcoin-enabled agricultural circular economy where farmers, workers, sponsors, suppliers, buyers and local merchants can voluntarily learn about Bitcoin and use it for practical economic transactions.
+
+**FarmFund is not merely a Bitcoin wallet. It is an agricultural economic network powered by Bitcoin.**
+
+Begin with the complete codebase audit, then implement the phases in order. Preserve working functionality at every stage.

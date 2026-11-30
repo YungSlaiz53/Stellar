@@ -3,16 +3,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import type {
+  AcademyLesson,
   AcceptanceFeeRecord,
   AdminAuditLog,
+  BitcoinAcademyProgress,
+  BitcoinMerchant,
   Conversation,
   DirectMessage,
   DisputeRecord,
   FarmerProfile,
+  ImpactRecord,
+  MarketplaceOrder,
+  MerchantInfoReport,
+  MerchantPaymentRequest,
   OrganisationProfile,
   PlatformNotification,
   PlatformSettings,
   PlatformUser,
+  ProduceListing,
+  ProduceOrderStatus,
   ProfileVerificationStatus,
   RegistrationPayload,
   ReviewRecord,
@@ -45,6 +54,31 @@ import {
   validateSupportRequestDraft,
   validateWorkerRequestDraft,
 } from './src/utils/farmfundLogic';
+import {
+  DEFAULT_NGN_PER_BTC_FALLBACK,
+  buildBip21Uri,
+  canAcceptVerifiedPaymentSettlement,
+  canConfirmMerchantPayment,
+  computeCommunityImpactReport,
+  evaluateAcademyQuizAttempt,
+  ngnToSatsWithQuote,
+  validateMarketplaceOrderTransition,
+  validateMerchantDraft,
+} from './src/utils/bitcoinLogic';
+import { DEFAULT_ACADEMY_LESSONS } from './academySeed';
+import {
+  AuthenticatedRequest,
+  bitcoinVaultState,
+  extractAuthFromRequest,
+  getBitcoinConfig,
+  getLiveNgnBtcQuote,
+  getRegisteredQuoteOrNull,
+  rateLimitMiddleware,
+  requireAuth,
+  saveBitcoinVaultState,
+  signAuthToken,
+  verifyTxHashOnEsplora,
+} from './bitcoinService';
 
 const PLATFORM_FILE = path.resolve(process.cwd(), '.farmfund-platform.json');
 
@@ -83,6 +117,14 @@ export interface PlatformDatabaseState {
   reviews: ReviewRecord[];
   adminAuditLogs: AdminAuditLog[];
   acceptanceFees: AcceptanceFeeRecord[];
+  academyLessons: AcademyLesson[];
+  academyProgress: BitcoinAcademyProgress[];
+  produceListings: ProduceListing[];
+  marketplaceOrders: MarketplaceOrder[];
+  merchants: BitcoinMerchant[];
+  merchantReports: MerchantInfoReport[];
+  merchantPaymentRequests: MerchantPaymentRequest[];
+  impactRecords: ImpactRecord[];
   platformSettings: PlatformSettings;
 }
 
@@ -92,6 +134,7 @@ function hashUserPassword(raw: string): string {
 
 function createEmptyPlatformState(): PlatformDatabaseState {
   const nowIso = new Date().toISOString();
+  const cfg = getBitcoinConfig();
   return {
     credentials: {},
     users: {},
@@ -119,10 +162,20 @@ function createEmptyPlatformState(): PlatformDatabaseState {
     reviews: [],
     adminAuditLogs: [],
     acceptanceFees: [],
+    academyLessons: [...DEFAULT_ACADEMY_LESSONS],
+    academyProgress: [],
+    produceListings: [],
+    marketplaceOrders: [],
+    merchants: [],
+    merchantReports: [],
+    merchantPaymentRequests: [],
+    impactRecords: [],
     platformSettings: {
       id: 'default',
       platformName: 'FarmFund',
       activeNetwork: 'TESTNET',
+      bitcoinNetwork: cfg.network,
+      ngnOnrampEnabled: cfg.ngnOnrampEnabled,
       requireEmailVerification: true,
       defaultThirtyPercentNoticeEnabled: true,
       updatedBy: 'system',
@@ -136,10 +189,15 @@ function loadPlatformState(): PlatformDatabaseState {
     if (fs.existsSync(PLATFORM_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(PLATFORM_FILE, 'utf8')) as Partial<PlatformDatabaseState>;
       const empty = createEmptyPlatformState();
-      return {
+      const merged: PlatformDatabaseState = {
         ...empty,
         ...parsed,
+        academyLessons:
+          parsed.academyLessons && parsed.academyLessons.length > 0
+            ? parsed.academyLessons
+            : [...DEFAULT_ACADEMY_LESSONS],
       };
+      return merged;
     }
   } catch {
     // Fallback to clean empty state
@@ -560,6 +618,35 @@ function buildRoleScopedSnapshot(userId: string, role: UserRole) {
         ? platformState.disputes
         : platformState.disputes.filter((d) => d.raisedById === userId),
     adminAuditLogs: role === 'Admin' ? platformState.adminAuditLogs.slice(0, 120) : [],
+    academyLessons:
+      role === 'Admin'
+        ? platformState.academyLessons
+        : platformState.academyLessons.filter((l) => l.published),
+    academyProgress:
+      role === 'Admin'
+        ? platformState.academyProgress
+        : platformState.academyProgress.filter((p) => p.userId === userId),
+    produceListings: platformState.produceListings.filter(
+      (l) => l.isAvailable || l.farmerId === userId || role === 'Admin'
+    ),
+    marketplaceOrders:
+      role === 'Admin'
+        ? platformState.marketplaceOrders
+        : platformState.marketplaceOrders.filter(
+            (o) => o.buyerId === userId || o.farmerId === userId
+          ),
+    merchants: platformState.merchants,
+    merchantReports:
+      role === 'Admin'
+        ? platformState.merchantReports
+        : platformState.merchantReports.filter((r) => r.reporterId === userId),
+    merchantPaymentRequests:
+      role === 'Admin'
+        ? platformState.merchantPaymentRequests
+        : platformState.merchantPaymentRequests.filter((r) => {
+            const m = platformState.merchants.find((bm) => bm.merchantId === r.merchantId);
+            return r.payerUserId === userId || m?.ownerUserId === userId;
+          }),
     platformSettings: platformState.platformSettings,
   };
 }
@@ -596,6 +683,7 @@ function createAcceptanceFeeRecordIfMissing(params: {
   const calc = calculateAcceptanceFee({
     principalNaira: params.agreedPrincipalNaira,
     obligorRole: params.obligorRole,
+    ngnPerBtcRate: DEFAULT_NGN_PER_BTC_FALLBACK,
   });
   const nowIso = new Date().toISOString();
   const record: AcceptanceFeeRecord = {
@@ -612,9 +700,12 @@ function createAcceptanceFeeRecordIfMissing(params: {
     agreedPrincipalNaira: calc.agreedPrincipalNaira,
     feeAmountNaira: calc.feeAmountNaira,
     feeAmountUsdc: calc.feeAmountUsdc,
-    assetCode: 'USDC',
+    feeAmountSats: calc.feeAmountSats,
+    exchangeRateNgnPerBtc: calc.ngnPerBtcRate,
+    quoteTimestamp: nowIso,
+    assetCode: 'BTC',
     status: 'Pending Deposit',
-    escrowReference: `FF-BOND-${params.agreementId.slice(-6).toUpperCase()}`,
+    escrowReference: `FF-BTC-BOND-${params.agreementId.slice(-6).toUpperCase()}`,
     transactionHash: 'PENDING_DEPOSIT',
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -622,8 +713,8 @@ function createAcceptanceFeeRecordIfMissing(params: {
   platformState.acceptanceFees.unshift(record);
   pushNotification({
     userId: params.obligorId,
-    title: `Acceptance Fee Required (${record.feeAmountUsdc.toFixed(2)} USDC)`,
-    body: `Lock your refundable ${record.feeAmountUsdc.toFixed(2)} USDC (₦${record.feeAmountNaira.toLocaleString('en-NG')}) commitment bond for "${record.agreementTitle}". Returned 100% upon completion; protects against absconding.`,
+    title: `Acceptance Fee Required (${(record.feeAmountSats || 0).toLocaleString('en-US')} sats)`,
+    body: `Lock your refundable ${(record.feeAmountSats || 0).toLocaleString('en-US')} sats (₦${record.feeAmountNaira.toLocaleString('en-NG')}) commitment bond for "${record.agreementTitle}". Returned 100% upon completion; protects against absconding.`,
     category: 'Acceptance Fee',
     relatedId: record.id,
   });
@@ -633,6 +724,7 @@ function createAcceptanceFeeRecordIfMissing(params: {
 export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHooks): void {
   // 1. Public Homepage Stats (strictly real counts only — never fabricated)
   app.get('/api/platform/public-summary', (_req: Request, res: Response) => {
+    const cfg = getBitcoinConfig();
     res.json({
       registeredWorkersCount: Object.keys(platformState.workerProfiles).length,
       registeredFarmersCount: Object.keys(platformState.farmerProfiles).length,
@@ -642,11 +734,17 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
       activeSupportAgreementsCount: platformState.supportAgreements.filter(
         (a) => a.status === 'Active Agreement'
       ).length,
+      academyLessonsCount: platformState.academyLessons.filter((l) => l.published).length,
+      produceListingsCount: platformState.produceListings.filter((l) => l.isAvailable).length,
+      verifiedMerchantsCount: platformState.merchants.filter(
+        (m) => m.verificationStatus === 'Verified'
+      ).length,
+      bitcoinNetwork: cfg.network,
     });
   });
 
   // 2. Role-Specific Registration (Worker, Farmer, Supervisor, Sponsor only — Admin forbidden)
-  app.post('/api/auth/register', (req: Request, res: Response) => {
+  app.post('/api/auth/register', rateLimitMiddleware('auth-register', 20, 60_000), (req: Request, res: Response) => {
     const payload = req.body as Partial<RegistrationPayload>;
     const validationErr = validateRegistrationPayload(payload);
     if (validationErr) {
@@ -890,12 +988,13 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     savePlatformState();
     res.status(201).json({
       user: userRecord,
+      sessionToken: signAuthToken(userRecord.id, userRecord.role),
       snapshot: buildRoleScopedSnapshot(userId, role),
     });
   });
 
   // 3. Standard Email + Password Sign In (Admin & All 4 Public Roles)
-  app.post('/api/auth/login', (req: Request, res: Response) => {
+  app.post('/api/auth/login', rateLimitMiddleware('auth-login', 30, 60_000), (req: Request, res: Response) => {
     const { email, password } = req.body as { email?: string; password?: string };
     const cleanEmail = (email || '').trim().toLowerCase();
     const cred = platformState.credentials[cleanEmail];
@@ -915,8 +1014,16 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
       return;
     }
 
+    hooks?.onProvisionUserWallet?.({
+      userId: user.id,
+      role: user.role,
+      sponsorType: user.sponsorType,
+      displayName: user.fullName,
+    });
+
     res.json({
       user,
+      sessionToken: signAuthToken(user.id, user.role),
       snapshot: buildRoleScopedSnapshot(user.id, user.role),
     });
   });
@@ -938,8 +1045,15 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     const existingCred = platformState.credentials[cleanEmail];
     if (existingCred && platformState.users[existingCred.userId]) {
       const existingUser = platformState.users[existingCred.userId];
+      hooks?.onProvisionUserWallet?.({
+        userId: existingUser.id,
+        role: existingUser.role,
+        sponsorType: existingUser.sponsorType,
+        displayName: existingUser.fullName,
+      });
       res.json({
         user: existingUser,
+        sessionToken: signAuthToken(existingUser.id, existingUser.role),
         snapshot: buildRoleScopedSnapshot(existingUser.id, existingUser.role),
       });
       return;
@@ -947,8 +1061,15 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
 
     if (platformState.users[uid]) {
       const existingUser = platformState.users[uid];
+      hooks?.onProvisionUserWallet?.({
+        userId: existingUser.id,
+        role: existingUser.role,
+        sponsorType: existingUser.sponsorType,
+        displayName: existingUser.fullName,
+      });
       res.json({
         user: existingUser,
+        sessionToken: signAuthToken(existingUser.id, existingUser.role),
         snapshot: buildRoleScopedSnapshot(existingUser.id, existingUser.role),
       });
       return;
@@ -976,24 +1097,39 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
       role: syncedUser.role,
       createdAt: syncedUser.createdAt,
     };
+    hooks?.onProvisionUserWallet?.({
+      userId: syncedUser.id,
+      role: syncedUser.role,
+      sponsorType: syncedUser.sponsorType,
+      displayName: syncedUser.fullName,
+    });
     savePlatformState();
 
     res.status(201).json({
       user: syncedUser,
+      sessionToken: signAuthToken(syncedUser.id, syncedUser.role),
       snapshot: buildRoleScopedSnapshot(syncedUser.id, syncedUser.role),
     });
   });
 
   // 4. Hydrate Role-Scoped Workspace State
   app.get('/api/platform/state', (req: Request, res: Response) => {
-    const userId = String(req.query.userId || '').trim();
+    const auth = extractAuthFromRequest(req);
+    const userId = String(req.query.userId || auth?.userId || '').trim();
     if (!userId || !platformState.users[userId]) {
       res.status(404).json({ error: 'Authenticated user session not found.' });
       return;
     }
     const user = platformState.users[userId];
+    hooks?.onProvisionUserWallet?.({
+      userId: user.id,
+      role: user.role,
+      sponsorType: user.sponsorType,
+      displayName: user.fullName,
+    });
     res.json({
       user,
+      sessionToken: signAuthToken(user.id, user.role),
       snapshot: buildRoleScopedSnapshot(userId, user.role),
     });
   });
@@ -1449,7 +1585,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     pushNotification({
       userId: offer.sponsorId,
       title: `Support Offer Accepted by ${farmer.fullName}`,
-      body: `"${offer.title}" is now an Active Support Agreement. Farmer Acceptance Fee (${farmerAcceptanceFee.feeAmountUsdc.toFixed(2)} USDC) generated.`,
+      body: `"${offer.title}" is now an Active Support Agreement. Farmer Acceptance Fee (${(farmerAcceptanceFee.feeAmountSats || 0).toLocaleString('en-US')} sats · ₦${farmerAcceptanceFee.feeAmountNaira.toLocaleString('en-NG')}) generated.`,
       category: 'Agreement',
       relatedId: agreement.id,
     });
@@ -1578,7 +1714,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
         platformState.acceptanceFees[feeIdx] = evalRefund.nextRecord;
         pushNotification({
           userId: evalRefund.nextRecord.obligorId,
-          title: `Acceptance Fee Refunded (${evalRefund.nextRecord.feeAmountUsdc.toFixed(2)} USDC)`,
+          title: `Acceptance Fee Refunded (${(evalRefund.nextRecord.feeAmountSats || 0).toLocaleString('en-US')} sats)`,
           body: `Support agreement "${agr.requestTitle}" completed cleanly. Your acceptance fee has been released back to you.`,
           category: 'Acceptance Fee',
           relatedId: evalRefund.nextRecord.id,
@@ -1822,7 +1958,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
       location: targetApp.location,
       agreedWageNaira: targetApp.proposedWageNaira,
       paymentBasis: job?.paymentBasis || 'Per Worker (Total Task)',
-      paymentMethod: job?.paymentMethod || 'Embedded Stellar USDC Wallet',
+      paymentMethod: job?.paymentMethod || 'Bitcoin / Lightning Wallet',
       startDate: job?.startDate || nowIso.slice(0, 10),
       expectedDuration: job?.expectedDuration || 'Agreed schedule',
       supervisionRequired: Boolean(supervisionRequired ?? job?.supervisionRequired),
@@ -1878,7 +2014,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     pushNotification({
       userId: targetApp.workerId,
       title: `Hired for "${targetApp.jobTitle}"`,
-      body: `${actor.fullName} selected you for ₦${targetApp.proposedWageNaira.toLocaleString('en-NG')} (0% sponsor deduction). Lock your ${workerAcceptanceFee.feeAmountUsdc.toFixed(2)} USDC refundable Acceptance Fee to confirm attendance.`,
+      body: `${actor.fullName} selected you for ₦${targetApp.proposedWageNaira.toLocaleString('en-NG')} (0% sponsor deduction). Lock your ${(workerAcceptanceFee.feeAmountSats || 0).toLocaleString('en-US')} sats refundable Acceptance Fee to confirm attendance.`,
       category: 'Job Application',
       relatedId: agreement.id,
     });
@@ -1963,7 +2099,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
           platformState.acceptanceFees[feeIdx] = evalRefund.nextRecord;
           pushNotification({
             userId: evalRefund.nextRecord.obligorId,
-            title: `Acceptance Fee Refunded (${evalRefund.nextRecord.feeAmountUsdc.toFixed(2)} USDC)`,
+            title: `Acceptance Fee Refunded (${(evalRefund.nextRecord.feeAmountSats || 0).toLocaleString('en-US')} sats)`,
             body: `Work "${updated.jobTitle}" confirmed complete & paid. Your acceptance fee is 100% refunded.`,
             category: 'Acceptance Fee',
             relatedId: evalRefund.nextRecord.id,
@@ -2608,7 +2744,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     pushNotification({
       userId: record.beneficiaryId,
       title: `Acceptance Fee Locked by ${record.obligorName}`,
-      body: `${record.obligorName} (${record.obligorRole}) locked ${record.feeAmountUsdc.toFixed(2)} USDC commitment bond for "${record.agreementTitle}".`,
+      body: `${record.obligorName} (${record.obligorRole}) locked ${(record.feeAmountSats || 0).toLocaleString('en-US')} sats (₦${record.feeAmountNaira.toLocaleString('en-NG')}) commitment bond for "${record.agreementTitle}".`,
       category: 'Acceptance Fee',
       relatedId: record.id,
     });
@@ -2685,7 +2821,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
         title: `Absconding Claim & Acceptance Fee Forfeiture: ${record.obligorName}`,
         raisedById: actor.id,
         raisedByName: actor.fullName,
-        summary: `${record.obligorName} (${record.obligorRole}) reported absconded / gone into hiding on "${record.agreementTitle}". Acceptance fee (${record.feeAmountUsdc.toFixed(2)} USDC) forfeited to ${record.beneficiaryName}. Reason: ${reason?.trim()}`,
+        summary: `${record.obligorName} (${record.obligorRole}) reported absconded / gone into hiding on "${record.agreementTitle}". Acceptance fee (${(record.feeAmountSats || 0).toLocaleString('en-US')} sats · ₦${record.feeAmountNaira.toLocaleString('en-NG')}) forfeited to ${record.beneficiaryName}. Reason: ${reason?.trim()}`,
         status: 'Under Mediation',
         resolutionNotes: 'Acceptance fee forfeited to aggrieved sponsor/hirer; available for Admin review if appealed.',
         createdAt: nowIso,
@@ -2695,7 +2831,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
 
       pushNotification({
         userId: record.obligorId,
-        title: `Acceptance Fee Forfeited (${record.feeAmountUsdc.toFixed(2)} USDC)`,
+        title: `Acceptance Fee Forfeited (${(record.feeAmountSats || 0).toLocaleString('en-US')} sats)`,
         body: `${actor.fullName} reported no-show/absconding on "${record.agreementTitle}". Reason: ${reason?.trim()}`,
         category: 'Acceptance Fee',
         relatedId: record.id,
@@ -2707,12 +2843,12 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
         action: 'ACCEPTANCE_FEE_FORFEITED_ABSCONDED',
         targetCollection: 'acceptanceFees',
         targetId: record.id,
-        summary: `Forfeited ${record.feeAmountUsdc.toFixed(2)} USDC from ${record.obligorName} (${record.obligorRole}) to ${record.beneficiaryName}.`,
+        summary: `Forfeited ${(record.feeAmountSats || 0).toLocaleString('en-US')} sats (₦${record.feeAmountNaira.toLocaleString('en-NG')}) from ${record.obligorName} (${record.obligorRole}) to ${record.beneficiaryName}.`,
       });
     } else if (action === 'REFUND_ON_COMPLETION') {
       pushNotification({
         userId: record.obligorId,
-        title: `Acceptance Fee Refunded (${record.feeAmountUsdc.toFixed(2)} USDC)`,
+        title: `Acceptance Fee Refunded (${(record.feeAmountSats || 0).toLocaleString('en-US')} sats)`,
         body: `${actor.fullName} verified completion of "${record.agreementTitle}" and released your 100% refundable acceptance fee.`,
         category: 'Acceptance Fee',
         relatedId: record.id,
@@ -2727,7 +2863,7 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
   });
 
   // ============================================================================
-  // 12. SPONSOR USDC PAYMENT RECORDING (FARM SPONSORSHIP / POST-WORK SETTLEMENTS)
+  // 12. SPONSOR BITCOIN PAYMENT RECORDING (FARM SPONSORSHIP / POST-WORK SETTLEMENTS)
   // ============================================================================
   app.post('/api/sponsor-payments/record', (req: Request, res: Response) => {
     const {
@@ -2789,23 +2925,23 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
       const agr = platformState.supportAgreements.find((a) => a.id === relatedAgreementId);
       if (agr) {
         agr.historyLog.push(
-          `${nowIso.slice(0, 10)}: ${sponsor.fullName} recorded ${purpose === 'FARM_SPONSORSHIP' ? 'Direct Farm Sponsorship Funds' : 'Post-Work Farmer Settlement'} of ${cleanUsdc.toFixed(2)} USDC (₦${cleanNaira.toLocaleString('en-NG')})${transactionHash ? ` [Stellar TX: ${transactionHash.slice(0, 12)}...]` : ''}.`
+          `${nowIso.slice(0, 10)}: ${sponsor.fullName} recorded ${purpose === 'FARM_SPONSORSHIP' ? 'Direct Farm Sponsorship Funds' : 'Post-Work Farmer Settlement'} of ₦${cleanNaira.toLocaleString('en-NG')} via Bitcoin${transactionHash ? ` [BTC TX: ${transactionHash.slice(0, 12)}...]` : ''}.`
         );
         agr.updatedAt = nowIso;
       }
     }
 
     const titleMap: Record<typeof purpose, string> = {
-      FARM_SPONSORSHIP: `Farm Sponsorship Funds Sent (${cleanUsdc.toFixed(2)} USDC)`,
-      POST_WORK_FARMER_SETTLEMENT: `Post-Work Farmer Settlement (${cleanUsdc.toFixed(2)} USDC)`,
-      POST_WORK_WORKER_WAGE: `Worker Wage USDC Payment Initiated (${cleanUsdc.toFixed(2)} USDC)`,
-      SUPERVISION_FEE: `Supervision Fee Received (${cleanUsdc.toFixed(2)} USDC)`,
+      FARM_SPONSORSHIP: `Farm Sponsorship Funds Sent (₦${cleanNaira.toLocaleString('en-NG')} BTC)`,
+      POST_WORK_FARMER_SETTLEMENT: `Post-Work Farmer Settlement (₦${cleanNaira.toLocaleString('en-NG')} BTC)`,
+      POST_WORK_WORKER_WAGE: `Worker Wage Bitcoin Payment Initiated (₦${cleanNaira.toLocaleString('en-NG')})`,
+      SUPERVISION_FEE: `Supervision Fee Received (₦${cleanNaira.toLocaleString('en-NG')} BTC)`,
     };
 
     pushNotification({
       userId: recipient.id,
       title: titleMap[purpose],
-      body: `${sponsor.fullName} initiated a ${cleanUsdc.toFixed(2)} USDC payment${note ? ` — ${note}` : ''}.`,
+      body: `${sponsor.fullName} initiated a Bitcoin settlement (₦${cleanNaira.toLocaleString('en-NG')})${note ? ` — ${note}` : ''}.`,
       category: 'Wallet',
       relatedId: relatedAgreementId || relatedWorkerPaymentId || transactionHash,
     });
@@ -2815,6 +2951,875 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
       recorded: true,
       snapshot: buildRoleScopedSnapshot(sponsor.id, sponsor.role),
     });
+  });
+
+  // ============================================================================
+  // 13. BITCOIN ACADEMY (LOW-BANDWIDTH EN / HAUSA, PUBLIC READ + AUTH PROGRESS + ADMIN CMS)
+  // ============================================================================
+  app.get('/api/academy/lessons', (req: Request, res: Response) => {
+    const auth = extractAuthFromRequest(req);
+    const category = String(req.query.category || '').trim();
+    const includeDrafts = auth?.role === 'Admin' && req.query.includeDrafts === 'true';
+
+    const filtered = platformState.academyLessons
+      .filter((l) => (includeDrafts ? true : l.published))
+      .filter((l) => (!category || category === 'All' ? true : l.category === category))
+      .sort((a, b) => a.order - b.order);
+
+    res.json({ lessons: filtered });
+  });
+
+  app.get('/api/academy/progress/:userId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const { userId } = req.params;
+    if (req.auth!.userId !== userId && req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Access denied to another user’s academy progress.' });
+      return;
+    }
+    const items = platformState.academyProgress.filter((p) => p.userId === userId);
+    res.json({ progress: items });
+  });
+
+  app.post('/api/academy/progress', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const { lessonId, answers, markCompleted } = req.body as {
+      lessonId?: string;
+      answers?: Record<string, number>;
+      markCompleted?: boolean;
+    };
+
+    const lesson = platformState.academyLessons.find((l) => l.id === lessonId);
+    if (!lesson) {
+      res.status(404).json({ error: 'Academy lesson not found.' });
+      return;
+    }
+
+    const userId = req.auth!.userId;
+    const nowIso = new Date().toISOString();
+    const evalResult = evaluateAcademyQuizAttempt(lesson, answers || {});
+    const completed = Boolean(markCompleted || evalResult.passed);
+
+    const idx = platformState.academyProgress.findIndex(
+      (p) => p.userId === userId && p.lessonId === lesson.id
+    );
+    let record: BitcoinAcademyProgress;
+    if (idx === -1) {
+      record = {
+        id: `acad_${userId}_${lesson.id}`,
+        userId,
+        lessonId: lesson.id,
+        progress: completed ? 100 : 50,
+        completionStatus: completed ? 'Completed' : 'In Progress',
+        quizScore: evalResult.score,
+        attempts: 1,
+        completedAt: completed ? nowIso : undefined,
+        updatedAt: nowIso,
+      };
+      platformState.academyProgress.unshift(record);
+    } else {
+      const prev = platformState.academyProgress[idx];
+      record = {
+        ...prev,
+        progress: completed || prev.completionStatus === 'Completed' ? 100 : 50,
+        completionStatus:
+          completed || prev.completionStatus === 'Completed' ? 'Completed' : 'In Progress',
+        quizScore: Math.max(prev.quizScore, evalResult.score),
+        attempts: prev.attempts + 1,
+        completedAt: prev.completedAt || (completed ? nowIso : undefined),
+        updatedAt: nowIso,
+      };
+      platformState.academyProgress[idx] = record;
+    }
+
+    if (completed) {
+      const cfg = getBitcoinConfig();
+      const userObj = platformState.users[userId];
+      const alreadyLogged = platformState.impactRecords.some(
+        (r) =>
+          r.participantId === userId &&
+          r.associatedTransactionId === lesson.id &&
+          r.activityType === 'ACADEMY_LESSON_COMPLETED'
+      );
+      if (!alreadyLogged) {
+        platformState.impactRecords.unshift({
+          id: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          participantId: userId,
+          participantRole: req.auth!.role,
+          activityType: 'ACADEMY_LESSON_COMPLETED',
+          activityDate: nowIso,
+          verificationStatus: 'Verified',
+          associatedTransactionId: lesson.id,
+          network: cfg.network,
+          isSimulatedOrTestnet: false,
+          communityId: userObj?.state || 'Nigeria',
+          createdAt: nowIso,
+        });
+      }
+    }
+
+    savePlatformState();
+    res.json({
+      progressRecord: record,
+      evaluation: evalResult,
+      snapshot: buildRoleScopedSnapshot(userId, req.auth!.role),
+    });
+  });
+
+  app.post('/api/academy/admin/lessons', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Only Administrators can create Academy lessons.' });
+      return;
+    }
+    const draft = req.body as Partial<AcademyLesson>;
+    if (!draft.titleEn?.trim() || !draft.summaryEn?.trim()) {
+      res.status(400).json({ error: 'Lesson English title and summary are required.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const newLesson: AcademyLesson = {
+      id: `lesson_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      order: Number(draft.order) || platformState.academyLessons.length + 1,
+      slug: (draft.slug || draft.titleEn).toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      category: draft.category || 'Bitcoin Basics',
+      titleEn: draft.titleEn.trim(),
+      titleHa: (draft.titleHa || draft.titleEn).trim(),
+      summaryEn: draft.summaryEn.trim(),
+      summaryHa: (draft.summaryHa || draft.summaryEn).trim(),
+      contentEn: draft.contentEn && draft.contentEn.length > 0 ? draft.contentEn : [draft.summaryEn.trim()],
+      contentHa: draft.contentHa && draft.contentHa.length > 0 ? draft.contentHa : [draft.summaryHa || draft.summaryEn.trim()],
+      stepsEn: draft.stepsEn || ['Read carefully and test using the interactive tool.'],
+      stepsHa: draft.stepsHa || ['Karanta a hankali kuma ka gwada da kayan aikin.'],
+      practicalDemoType: draft.practicalDemoType || 'none',
+      imageUrl: draft.imageUrl || '',
+      estimatedMinutes: Number(draft.estimatedMinutes) || 4,
+      published: draft.published !== false,
+      quiz: draft.quiz || [],
+      updatedAt: nowIso,
+    };
+    platformState.academyLessons.push(newLesson);
+    savePlatformState();
+    res.status(201).json({
+      lesson: newLesson,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, 'Admin'),
+    });
+  });
+
+  app.put('/api/academy/admin/lessons/:lessonId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Only Administrators can update Academy lessons.' });
+      return;
+    }
+    const idx = platformState.academyLessons.findIndex((l) => l.id === req.params.lessonId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Lesson not found.' });
+      return;
+    }
+    const updated: AcademyLesson = {
+      ...platformState.academyLessons[idx],
+      ...(req.body as Partial<AcademyLesson>),
+      id: platformState.academyLessons[idx].id,
+      updatedAt: new Date().toISOString(),
+    };
+    platformState.academyLessons[idx] = updated;
+    savePlatformState();
+    res.json({
+      lesson: updated,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, 'Admin'),
+    });
+  });
+
+  app.patch('/api/academy/admin/lessons/:lessonId/publish', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Only Administrators can publish/unpublish lessons.' });
+      return;
+    }
+    const lesson = platformState.academyLessons.find((l) => l.id === req.params.lessonId);
+    if (!lesson) {
+      res.status(404).json({ error: 'Lesson not found.' });
+      return;
+    }
+    lesson.published = Boolean((req.body as { published?: boolean }).published);
+    lesson.updatedAt = new Date().toISOString();
+    savePlatformState();
+    res.json({
+      lesson,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, 'Admin'),
+    });
+  });
+
+  app.get('/api/academy/admin/stats', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const completed = platformState.academyProgress.filter(
+      (p) => p.completionStatus === 'Completed'
+    );
+    res.json({
+      totalLessons: platformState.academyLessons.length,
+      publishedLessons: platformState.academyLessons.filter((l) => l.published).length,
+      uniqueLearners: new Set(platformState.academyProgress.map((p) => p.userId)).size,
+      totalCompletions: completed.length,
+      progressRecords: platformState.academyProgress,
+    });
+  });
+
+  // ============================================================================
+  // 14. AGRICULTURAL PRODUCE MARKETPLACE (FARMER LISTINGS + 11-STATE BITCOIN ORDERS)
+  // ============================================================================
+  app.get('/api/marketplace/listings', (req: Request, res: Response) => {
+    const search = String(req.query.search || '').trim().toLowerCase();
+    const category = String(req.query.category || '').trim();
+    const farmerId = String(req.query.farmerId || '').trim();
+
+    const listings = platformState.produceListings.filter((l) => {
+      if (farmerId && l.farmerId !== farmerId) return false;
+      if (!farmerId && !l.isAvailable) return false;
+      if (category && category !== 'All' && l.category !== category) return false;
+      if (
+        search &&
+        !l.title.toLowerCase().includes(search) &&
+        !l.location.toLowerCase().includes(search) &&
+        !l.farmerName.toLowerCase().includes(search)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    res.json({ listings });
+  });
+
+  app.post('/api/marketplace/listings', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const farmer = platformState.users[req.auth!.userId];
+    if (!farmer || farmer.role !== 'Farmer') {
+      res.status(403).json({ error: 'Only registered Farmer accounts can publish produce listings.' });
+      return;
+    }
+
+    const body = req.body as Partial<ProduceListing>;
+    if (!body.title?.trim() || !body.unitLabel?.trim() || Number(body.priceNgn) <= 0 || Number(body.availableQuantity) <= 0) {
+      res.status(400).json({ error: 'Title, unit label, positive NGN price, and available quantity are required.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const farmerProf = platformState.farmerProfiles[farmer.id];
+    const listing: ProduceListing = {
+      id: `prod_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      farmerId: farmer.id,
+      farmerName: farmer.fullName,
+      farmName: farmerProf?.farmName || `${farmer.fullName} Farm`,
+      location: (body.location || farmerProf?.farmLocation || `${farmer.townOrLocation}, ${farmer.state}`).trim(),
+      title: body.title.trim(),
+      category: body.category || 'Grains & Cereals',
+      description: (body.description || 'Fresh harvest available directly from farmer.').trim(),
+      unitLabel: body.unitLabel.trim(),
+      availableQuantity: Math.floor(Number(body.availableQuantity)),
+      priceNgn: Math.round(Number(body.priceNgn)),
+      photographs: body.photographs || [],
+      isAvailable: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    platformState.produceListings.unshift(listing);
+    savePlatformState();
+    res.status(201).json({
+      listing,
+      snapshot: buildRoleScopedSnapshot(farmer.id, farmer.role),
+    });
+  });
+
+  app.patch('/api/marketplace/listings/:listingId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const listing = platformState.produceListings.find((l) => l.id === req.params.listingId);
+    if (!listing) {
+      res.status(404).json({ error: 'Produce listing not found.' });
+      return;
+    }
+    if (listing.farmerId !== req.auth!.userId && req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Only the listing Farmer or Admin may edit this listing.' });
+      return;
+    }
+    const patch = req.body as Partial<ProduceListing>;
+    if (typeof patch.isAvailable === 'boolean') listing.isAvailable = patch.isAvailable;
+    if (patch.availableQuantity !== undefined) {
+      listing.availableQuantity = Math.max(0, Math.floor(Number(patch.availableQuantity)));
+    }
+    if (patch.priceNgn !== undefined && Number(patch.priceNgn) > 0) {
+      listing.priceNgn = Math.round(Number(patch.priceNgn));
+    }
+    listing.updatedAt = new Date().toISOString();
+    savePlatformState();
+    res.json({
+      listing,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  app.get('/api/marketplace/orders', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const orders =
+      req.auth!.role === 'Admin'
+        ? platformState.marketplaceOrders
+        : platformState.marketplaceOrders.filter(
+            (o) => o.buyerId === req.auth!.userId || o.farmerId === req.auth!.userId
+          );
+    res.json({ orders });
+  });
+
+  app.post(
+    '/api/marketplace/orders',
+    requireAuth,
+    rateLimitMiddleware('mkt-order', 25, 60_000),
+    async (req: AuthenticatedRequest, res: Response) => {
+      if (req.auth!.role === 'Admin') {
+        res.status(403).json({ error: 'Administrators cannot place commercial marketplace orders.' });
+        return;
+      }
+
+      const buyer = platformState.users[req.auth!.userId];
+      if (!buyer) {
+        res.status(404).json({ error: 'Buyer account not found.' });
+        return;
+      }
+
+      const {
+        listingId,
+        quantity,
+        paymentMethod,
+        deliveryMethod,
+        deliveryAddress,
+        deliveryNotes,
+        quoteId,
+      } = req.body as {
+        listingId?: string;
+        quantity?: number;
+        paymentMethod?: 'lightning' | 'onchain';
+        deliveryMethod?: 'Farm Collection' | 'Local Delivery';
+        deliveryAddress?: string;
+        deliveryNotes?: string;
+        quoteId?: string;
+      };
+
+      const listing = platformState.produceListings.find((l) => l.id === listingId);
+      if (!listing || !listing.isAvailable) {
+        res.status(404).json({ error: 'Selected produce listing is unavailable.' });
+        return;
+      }
+      if (listing.farmerId === buyer.id) {
+        res.status(400).json({ error: 'Farmers cannot buy their own produce listing.' });
+        return;
+      }
+      const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+      if (qty > listing.availableQuantity) {
+        res.status(400).json({
+          error: `Only ${listing.availableQuantity} ${listing.unitLabel} available right now.`,
+        });
+        return;
+      }
+
+      const farmerWallet = bitcoinVaultState.wallets[listing.farmerId];
+      if (!farmerWallet || !farmerWallet.walletAddress) {
+        res.status(400).json({
+          error:
+            'The selling farmer has not connected or activated a Bitcoin receiving address yet.',
+        });
+        return;
+      }
+
+      const quote = getRegisteredQuoteOrNull(quoteId) || (await getLiveNgnBtcQuote(true));
+      const totalNgn = listing.priceNgn * qty;
+      const converted = ngnToSatsWithQuote(totalNgn, quote);
+      const nowIso = new Date().toISOString();
+      const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      const paymentReference = `ff_ord_${orderId}`;
+      const bip21Uri = buildBip21Uri({
+        address: farmerWallet.walletAddress,
+        amountSats: converted.sats,
+        label: listing.farmName,
+        message: `Order ${orderId} - ${qty}x ${listing.title}`,
+      });
+
+      const order: MarketplaceOrder = {
+        orderId,
+        buyerId: buyer.id,
+        buyerName: buyer.fullName,
+        buyerRole: buyer.role,
+        farmerId: listing.farmerId,
+        farmerName: listing.farmerName,
+        farmerLocation: listing.location,
+        produceItems: [
+          {
+            listingId: listing.id,
+            title: listing.title,
+            unitLabel: listing.unitLabel,
+            quantity: qty,
+            unitPriceNgn: listing.priceNgn,
+            subtotalNgn: totalNgn,
+          },
+        ],
+        totalNgnReference: totalNgn,
+        totalSats: converted.sats,
+        exchangeRate: quote.ngnPerBtc,
+        quoteId: quote.quoteId,
+        quoteExpiresAt: quote.expiresAt,
+        paymentMethod: paymentMethod || 'onchain',
+        paymentReference,
+        paymentStatus: 'Pending Payment',
+        deliveryStatus: 'Pending Payment',
+        deliveryMethod: deliveryMethod || 'Farm Collection',
+        deliveryAddress: (deliveryAddress || `${buyer.townOrLocation}, ${buyer.state}`).trim(),
+        deliveryNotes: (deliveryNotes || '').trim(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      listing.availableQuantity -= qty;
+      if (listing.availableQuantity <= 0) {
+        listing.isAvailable = false;
+      }
+      listing.updatedAt = nowIso;
+
+      platformState.marketplaceOrders.unshift(order);
+      pushNotification({
+        userId: listing.farmerId,
+        title: `New Produce Order: ${qty} × ${listing.title}`,
+        body: `${buyer.fullName} reserved ${qty} ${listing.unitLabel} for ${converted.sats.toLocaleString('en-US')} sats (~₦${totalNgn.toLocaleString('en-NG')}).`,
+        category: 'Wallet',
+        relatedId: order.orderId,
+      });
+
+      savePlatformState();
+      res.status(201).json({
+        order,
+        bip21Uri,
+        recipientBitcoinAddress: farmerWallet.walletAddress,
+        quote,
+        snapshot: buildRoleScopedSnapshot(buyer.id, buyer.role),
+      });
+    }
+  );
+
+  app.post('/api/marketplace/orders/:orderId/verify-payment', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const order = platformState.marketplaceOrders.find((o) => o.orderId === req.params.orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Marketplace order not found.' });
+      return;
+    }
+    if (order.buyerId !== req.auth!.userId && order.farmerId !== req.auth!.userId && req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Not authorised to verify this order.' });
+      return;
+    }
+
+    const { txHash } = req.body as { txHash?: string };
+    const farmerWallet = bitcoinVaultState.wallets[order.farmerId];
+    let verifiedOnBackend = false;
+    let confirmedOnChain = false;
+    let matchedHash = (txHash || order.blockchainTransactionHash || '').trim();
+
+    if (matchedHash && /^[a-fA-F0-9]{64}$/.test(matchedHash)) {
+      const esplora = await verifyTxHashOnEsplora(matchedHash, farmerWallet?.walletAddress);
+      if (esplora.verified) {
+        const paidSats = esplora.receivedSatsForRecipient ?? order.totalSats;
+        if (paidSats < order.totalSats) {
+          res.status(400).json({
+            error: `Underpayment detected (${paidSats} sats received vs ${order.totalSats} sats required).`,
+          });
+          return;
+        }
+        verifiedOnBackend = true;
+        confirmedOnChain = esplora.confirmed;
+      }
+    } else {
+      const backendTx = bitcoinVaultState.transactions.find(
+        (t) =>
+          (t.providerReference === order.paymentReference || t.relatedOrderId === order.orderId) &&
+          (t.paymentStatus === 'Payment Confirmed' || t.paymentStatus === 'Payment Detected')
+      );
+      if (backendTx) {
+        const settlementCheck = canAcceptVerifiedPaymentSettlement({
+          backendVerified: true,
+          paymentStatus: backendTx.paymentStatus === 'Payment Detected' ? 'Payment Confirmed' : backendTx.paymentStatus,
+          amountPaidSats: backendTx.amountSats,
+          expectedAmountSats: order.totalSats,
+        });
+        if (settlementCheck.ok) {
+          verifiedOnBackend = true;
+          confirmedOnChain = backendTx.paymentStatus === 'Payment Confirmed';
+          matchedHash = backendTx.blockchainTransactionHash;
+        }
+      }
+    }
+
+    if (!verifiedOnBackend) {
+      res.status(400).json({
+        error:
+          'No confirmed or mempool-detected Bitcoin transaction found yet for this order. Submit a valid broadcast txid or await Lightning webhook verification.',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    order.blockchainTransactionHash = matchedHash;
+    order.paymentStatus = confirmedOnChain ? 'Payment Confirmed' : 'Payment Detected';
+    order.deliveryStatus = confirmedOnChain ? 'Payment Confirmed' : 'Payment Detected';
+    if (confirmedOnChain) order.confirmedAt = nowIso;
+    order.updatedAt = nowIso;
+
+    savePlatformState();
+    res.json({
+      order,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  app.post('/api/marketplace/orders/:orderId/transition', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const order = platformState.marketplaceOrders.find((o) => o.orderId === req.params.orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Marketplace order not found.' });
+      return;
+    }
+    const { nextStatus } = req.body as { nextStatus: ProduceOrderStatus };
+    const check = validateMarketplaceOrderTransition({
+      order,
+      nextStatus,
+      actorId: req.auth!.userId,
+      actorRole: req.auth!.role,
+      backendPaymentVerified: order.paymentStatus === 'Payment Confirmed',
+    });
+    if (!check.allowed) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    order.deliveryStatus = nextStatus;
+    if (nextStatus === 'Delivered') order.deliveredAt = nowIso;
+    if (nextStatus === 'Refunded') order.paymentStatus = 'Refunded';
+    if (nextStatus === 'Cancelled') order.paymentStatus = 'Cancelled';
+    order.updatedAt = nowIso;
+    savePlatformState();
+
+    res.json({
+      order,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  // ============================================================================
+  // 15. BITCOIN MERCHANT NETWORK (8 CATEGORIES, REPORTS & BACKEND-VERIFIED QRs)
+  // ============================================================================
+  app.get('/api/merchants', (req: Request, res: Response) => {
+    const category = String(req.query.category || '').trim();
+    const search = String(req.query.search || '').trim().toLowerCase();
+    const verifiedOnly = req.query.verifiedOnly === 'true';
+
+    const list = platformState.merchants.filter((m) => {
+      if (verifiedOnly && m.verificationStatus !== 'Verified') return false;
+      if (category && category !== 'All' && m.category !== category) return false;
+      if (
+        search &&
+        !m.businessName.toLowerCase().includes(search) &&
+        !m.location.toLowerCase().includes(search) &&
+        !m.description.toLowerCase().includes(search)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    res.json({ merchants: list });
+  });
+
+  app.post('/api/merchants', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role === 'Admin') {
+      res.status(403).json({ error: 'Administrators oversee verification and cannot register commercial merchants.' });
+      return;
+    }
+    const cfg = getBitcoinConfig();
+    const body = req.body as Partial<BitcoinMerchant>;
+    const err = validateMerchantDraft(body, cfg.network);
+    if (err) {
+      res.status(400).json({ error: err });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const merchant: BitcoinMerchant = {
+      merchantId: `mrc_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      ownerUserId: req.auth!.userId,
+      businessName: body.businessName!.trim(),
+      category: body.category!,
+      location: body.location!.trim(),
+      contact: body.contact!.trim(),
+      description: body.description!.trim(),
+      paymentCapabilities: {
+        onchainBitcoin: body.paymentCapabilities?.onchainBitcoin ?? true,
+        lightningNetwork: Boolean(body.paymentCapabilities?.lightningNetwork || body.lightningAddress?.trim()),
+        bip21Qr: true,
+      },
+      bitcoinAddress: body.bitcoinAddress!.trim(),
+      lightningAddress: (body.lightningAddress || '').trim(),
+      verificationStatus: 'Pending Verification',
+      reportedIssuesCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    platformState.merchants.unshift(merchant);
+    savePlatformState();
+    res.status(201).json({
+      merchant,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  app.post('/api/merchants/:merchantId/verify', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Only Administrators can verify or reject Bitcoin merchants.' });
+      return;
+    }
+    const merchant = platformState.merchants.find((m) => m.merchantId === req.params.merchantId);
+    if (!merchant) {
+      res.status(404).json({ error: 'Merchant not found.' });
+      return;
+    }
+    const { status } = req.body as { status: ProfileVerificationStatus };
+    const nowIso = new Date().toISOString();
+    merchant.verificationStatus = status;
+    merchant.verifiedByAdminId = req.auth!.userId;
+    merchant.verifiedAt = nowIso;
+    merchant.updatedAt = nowIso;
+
+    const admin = platformState.users[req.auth!.userId];
+    pushAdminAudit({
+      actorId: req.auth!.userId,
+      actorName: admin?.fullName || 'Admin',
+      actorRole: 'Admin',
+      action: `MERCHANT_${status.toUpperCase().replace(/\s+/g, '_')}`,
+      targetCollection: 'bitcoinMerchants',
+      targetId: merchant.merchantId,
+      summary: `Set Bitcoin merchant "${merchant.businessName}" verification status to ${status}.`,
+    });
+    savePlatformState();
+    res.json({
+      merchant,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, 'Admin'),
+    });
+  });
+
+  app.post('/api/merchants/:merchantId/report', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const merchant = platformState.merchants.find((m) => m.merchantId === req.params.merchantId);
+    if (!merchant) {
+      res.status(404).json({ error: 'Merchant not found.' });
+      return;
+    }
+    const { reason } = req.body as { reason?: string };
+    if (!reason?.trim()) {
+      res.status(400).json({ error: 'Describe the inaccurate business or Bitcoin address issue.' });
+      return;
+    }
+    const reporter = platformState.users[req.auth!.userId];
+    const report: MerchantInfoReport = {
+      id: `mrep_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      merchantId: merchant.merchantId,
+      reporterId: req.auth!.userId,
+      reporterName: reporter?.fullName || req.auth!.userId,
+      reason: reason.trim(),
+      status: 'Open',
+      createdAt: new Date().toISOString(),
+    };
+    merchant.reportedIssuesCount += 1;
+    platformState.merchantReports.unshift(report);
+    savePlatformState();
+    res.status(201).json({
+      report,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  app.post('/api/merchants/:merchantId/payment-request', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const merchant = platformState.merchants.find((m) => m.merchantId === req.params.merchantId);
+    if (!merchant) {
+      res.status(404).json({ error: 'Merchant not found.' });
+      return;
+    }
+    const { amountNgn, paymentMethod, memo, quoteId } = req.body as {
+      amountNgn?: number;
+      paymentMethod?: 'lightning' | 'onchain';
+      memo?: string;
+      quoteId?: string;
+    };
+    const ngn = Math.round(Number(amountNgn) || 0);
+    if (ngn <= 0) {
+      res.status(400).json({ error: 'Enter a positive NGN amount to calculate sats.' });
+      return;
+    }
+
+    const quote = getRegisteredQuoteOrNull(quoteId) || (await getLiveNgnBtcQuote(true));
+    const converted = ngnToSatsWithQuote(ngn, quote);
+    const requestId = `mpr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const bip21Uri = buildBip21Uri({
+      address: merchant.bitcoinAddress,
+      amountSats: converted.sats,
+      label: merchant.businessName,
+      message: memo || `Merchant payment (${merchant.category})`,
+    });
+
+    const payReq: MerchantPaymentRequest = {
+      requestId,
+      merchantId: merchant.merchantId,
+      merchantName: merchant.businessName,
+      payerUserId: req.auth!.userId,
+      amountNgnReference: ngn,
+      amountSats: converted.sats,
+      exchangeRate: quote.ngnPerBtc,
+      quoteExpiresAt: quote.expiresAt,
+      paymentMethod: paymentMethod || 'onchain',
+      bip21Uri,
+      paymentReference: `ff_mrc_${requestId}`,
+      paymentStatus: 'Pending Payment',
+      verifiedByBackend: false,
+      memo: (memo || '').trim(),
+      createdAt: new Date().toISOString(),
+    };
+
+    platformState.merchantPaymentRequests.unshift(payReq);
+    savePlatformState();
+    res.status(201).json({
+      paymentRequest: payReq,
+      quote,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  app.post('/api/merchants/payment-requests/:requestId/verify', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const payReq = platformState.merchantPaymentRequests.find(
+      (r) => r.requestId === req.params.requestId
+    );
+    if (!payReq) {
+      res.status(404).json({ error: 'Merchant payment request not found.' });
+      return;
+    }
+    const merchant = platformState.merchants.find((m) => m.merchantId === payReq.merchantId);
+    const { txHash } = req.body as { txHash?: string };
+    let backendVerified = false;
+    let verifiedHash = (txHash || '').trim();
+
+    if (verifiedHash && /^[a-fA-F0-9]{64}$/.test(verifiedHash)) {
+      const esplora = await verifyTxHashOnEsplora(verifiedHash, merchant?.bitcoinAddress);
+      if (esplora.verified && esplora.confirmed) {
+        const paidSats = esplora.receivedSatsForRecipient ?? payReq.amountSats;
+        if (paidSats >= payReq.amountSats) {
+          backendVerified = true;
+        }
+      }
+    }
+
+    const guard = canConfirmMerchantPayment({
+      actorRole: req.auth!.role,
+      verifiedByBackend: backendVerified,
+      blockchainTransactionHash: verifiedHash,
+    });
+    if (!guard.allowed) {
+      res.status(400).json({ error: guard.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    payReq.verifiedByBackend = true;
+    payReq.blockchainTransactionHash = verifiedHash;
+    payReq.paymentStatus = 'Payment Confirmed';
+    payReq.confirmedAt = nowIso;
+    savePlatformState();
+    res.json({
+      paymentRequest: payReq,
+      snapshot: buildRoleScopedSnapshot(req.auth!.userId, req.auth!.role),
+    });
+  });
+
+  // ============================================================================
+  // 16. COMMUNITY BITCOIN IMPACT DASHBOARD (ADMIN ONLY · REAL-WORLD ADOPTION)
+  // ============================================================================
+  app.get('/api/impact/overview', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Only Administrators can access community impact reporting.' });
+      return;
+    }
+    const dateFrom = String(req.query.dateFrom || '').trim() || undefined;
+    const dateTo = String(req.query.dateTo || '').trim() || undefined;
+    const communityFilter = String(req.query.community || '').trim() || undefined;
+
+    const summary = computeCommunityImpactReport({
+      lessons: platformState.academyLessons,
+      progressRecords: platformState.academyProgress,
+      wallets: Object.values(bitcoinVaultState.wallets),
+      transactions: bitcoinVaultState.transactions,
+      orders: platformState.marketplaceOrders,
+      merchants: platformState.merchants,
+      impactRecords: platformState.impactRecords,
+      dateFrom,
+      dateTo,
+      communityFilter,
+    });
+
+    res.json({
+      summary,
+      filtersApplied: { dateFrom, dateTo, communityFilter },
+      generatedAt: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/impact/export.csv', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth!.role !== 'Admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const summary = computeCommunityImpactReport({
+      lessons: platformState.academyLessons,
+      progressRecords: platformState.academyProgress,
+      wallets: Object.values(bitcoinVaultState.wallets),
+      transactions: bitcoinVaultState.transactions,
+      orders: platformState.marketplaceOrders,
+      merchants: platformState.merchants,
+      impactRecords: platformState.impactRecords,
+      dateFrom: String(req.query.dateFrom || '').trim() || undefined,
+      dateTo: String(req.query.dateTo || '').trim() || undefined,
+      communityFilter: String(req.query.community || '').trim() || undefined,
+    });
+
+    const rows = [
+      ['Section', 'Metric', 'Value'],
+      ['Education', 'Unique Users Enrolled in Academy', String(summary.education.enrolledUniqueUsers)],
+      ['Education', 'Lessons Completed (Total)', String(summary.education.lessonsCompletedCount)],
+      ['Education', 'Users Completed Wallet Safety', String(summary.education.walletSafetyCompletedUsers)],
+      ['Education', 'Users Passed Payment Procedure', String(summary.education.paymentProcedureUnderstoodUsers)],
+      ['Bitcoin Adoption (Mainnet Only)', 'Active Connected Wallet Users', String(summary.adoption.activeConnectedWalletUsers)],
+      ['Bitcoin Adoption (Mainnet Only)', 'Unique Users Received Real BTC', String(summary.adoption.uniqueUsersReceivedBtcReal)],
+      ['Bitcoin Adoption (Mainnet Only)', 'Unique Users Sent Real BTC', String(summary.adoption.uniqueUsersSentBtcReal)],
+      ['Bitcoin Adoption (Mainnet Only)', 'Repeat Economic Participants (>=2 txs)', String(summary.adoption.repeatEconomicParticipants)],
+      ['Bitcoin Adoption (Mainnet Only)', 'Total Real Confirmed Transactions', String(summary.adoption.totalRealTransactionsCount)],
+      ['Agricultural Economy (Mainnet Only)', 'Farmers Receiving BTC', String(summary.agriculturalEconomy.farmersReceivingBtcCount)],
+      ['Agricultural Economy (Mainnet Only)', 'Workers Receiving BTC Wages', String(summary.agriculturalEconomy.workersReceivingBtcWagesCount)],
+      ['Agricultural Economy (Mainnet Only)', 'Input Suppliers Receiving BTC', String(summary.agriculturalEconomy.suppliersReceivingBtcCount)],
+      ['Agricultural Economy (Mainnet Only)', 'Verified Bitcoin Merchants', String(summary.agriculturalEconomy.verifiedMerchantsCount)],
+      ['Agricultural Economy (Mainnet Only)', 'Completed Produce Orders', String(summary.agriculturalEconomy.completedBuyerOrdersCount)],
+      ['Agricultural Economy (Mainnet Only)', 'Total Verified Economic Sats', String(summary.agriculturalEconomy.totalVerifiedEconomicSats)],
+      ['Agricultural Economy (Mainnet Only)', 'Total Verified NGN Reference', String(summary.agriculturalEconomy.totalVerifiedEconomicNgnReference)],
+      ['Audit Integrity', 'Excluded Testnet / Simulated Transactions', String(summary.excludedTestnetOrSimulatedCount)],
+    ];
+
+    const csvText = rows
+      .map((cols) =>
+        cols
+          .map((cell) => {
+            const safe = /^[=+\-@]/.test(cell) ? `'${cell}` : cell;
+            return `"${safe.replace(/"/g, '""')}"`;
+          })
+          .join(',')
+      )
+      .join('\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="farmfund-bitcoin-impact-report.csv"');
+    res.send(csvText);
   });
 
   // Helper check exposed for tests / role boundary checks
@@ -2830,3 +3835,4 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     });
   });
 }
+

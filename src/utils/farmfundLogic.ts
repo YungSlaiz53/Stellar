@@ -1,4 +1,3 @@
-import { StrKey } from '@stellar/stellar-sdk';
 import {
   AcceptanceFeeRecord,
   PlatformUser,
@@ -18,9 +17,15 @@ import {
   WorkerRequest,
   WorkerPaymentStatus,
 } from '../types/farmfund';
+import {
+  DEFAULT_NGN_PER_BTC_FALLBACK,
+  ngnToSatsWithQuote,
+  QUOTE_TTL_MS,
+  SATS_PER_BTC,
+} from './bitcoinLogic';
 
 // ============================================================================
-// OFFICIAL CIRCLE USDC & STELLAR ASSET CONFIGURATION
+// HISTORICAL STELLAR / SOROBAN ARCHIVE METADATA (READ-ONLY AFTER BITCOIN MIGRATION)
 // ============================================================================
 
 export const OFFICIAL_STELLAR_USDC_CONFIG = {
@@ -37,7 +42,7 @@ export const OFFICIAL_USDC_ISSUER_TESTNET = OFFICIAL_STELLAR_USDC_CONFIG.testnet
 
 export function isValidStellarPublicAddress(address: string): boolean {
   if (!address || typeof address !== 'string') return false;
-  return StrKey.isValidEd25519PublicKey(address.trim());
+  return /^G[A-Z2-7]{55}$/.test(address.trim());
 }
 
 export function validateOfficialStellarAsset(params: {
@@ -724,7 +729,7 @@ export function computeSeparatedPlatformMetrics(params: {
 }
 
 // ============================================================================
-// ACCEPTANCE FEE (ANTI-ABSCONDING COMMITMENT BOND) & USDC SETTLEMENT HELPERS
+// ACCEPTANCE FEE (ANTI-ABSCONDING COMMITMENT BOND) & BITCOIN SETTLEMENT HELPERS
 // ============================================================================
 
 export const DEFAULT_NGN_PER_USDC_RATE = 1600;
@@ -743,29 +748,42 @@ export interface AcceptanceFeeCalculation {
   feePercentage: number;
   feeAmountNaira: number;
   feeAmountUsdc: number;
+  feeAmountSats: number;
   ngnPerUsdcRate: number;
-  assetCode: 'USDC';
+  ngnPerBtcRate: number;
+  assetCode: 'BTC' | 'USDC';
   policySummary: string;
 }
 
 /**
  * Computes a fair anti-absconding commitment Acceptance Fee (5% of agreed wage/sponsorship principal,
- * bounded between ₦1,000 and ₦25,000, converted to Stellar USDC). 100% refundable upon verified completion;
- * forfeited to the Sponsor/Hirer only if the Worker or Farmer goes into hiding / absconds without fulfilment.
+ * bounded between ₦1,000 and ₦25,000, converted to integer Bitcoin satoshis).
+ * 100% refundable upon verified completion; forfeited to the Sponsor/Hirer only if the Worker or Farmer
+ * goes into hiding / absconds without fulfilment.
  */
 export function calculateAcceptanceFee(params: {
   principalNaira: number;
   obligorRole: 'Worker' | 'Farmer';
   ngnPerUsdcRate?: number;
+  ngnPerBtcRate?: number;
 }): AcceptanceFeeCalculation {
   const principal = Math.max(0, Number(params.principalNaira) || 0);
   const rate =
     params.ngnPerUsdcRate && params.ngnPerUsdcRate > 0
       ? params.ngnPerUsdcRate
       : DEFAULT_NGN_PER_USDC_RATE;
+  const btcRate =
+    params.ngnPerBtcRate && params.ngnPerBtcRate > 0
+      ? params.ngnPerBtcRate
+      : DEFAULT_NGN_PER_BTC_FALLBACK;
   const rawFivePercent = Math.round(principal * 0.05);
   const feeAmountNaira = Math.min(25000, Math.max(1000, rawFivePercent || 1000));
   const feeAmountUsdc = computeUsdcFromNaira(feeAmountNaira, rate);
+  const { sats: feeAmountSats } = ngnToSatsWithQuote(feeAmountNaira, {
+    ngnPerBtc: btcRate,
+    expiresAt: new Date(Date.now() + QUOTE_TTL_MS).toISOString(),
+  });
+  const btcDisplay = (feeAmountSats / SATS_PER_BTC).toFixed(8);
   const roleLabel = params.obligorRole === 'Worker' ? 'Worker' : 'Farmer';
 
   return {
@@ -773,9 +791,11 @@ export function calculateAcceptanceFee(params: {
     feePercentage: 5,
     feeAmountNaira,
     feeAmountUsdc,
+    feeAmountSats,
     ngnPerUsdcRate: rate,
-    assetCode: 'USDC',
-    policySummary: `${roleLabel} Acceptance Fee: ${feeAmountUsdc.toFixed(2)} USDC (₦${feeAmountNaira.toLocaleString('en-NG')}) held as anti-absconding commitment bond. 100% refunded upon completion; forfeited to Sponsor/Hirer if ${roleLabel.toLowerCase()} goes into hiding or abandons the agreement.`,
+    ngnPerBtcRate: btcRate,
+    assetCode: 'BTC',
+    policySummary: `${roleLabel} Acceptance Fee: ${feeAmountSats.toLocaleString('en-US')} sats (${btcDisplay} BTC · ₦${feeAmountNaira.toLocaleString('en-NG')}) held as anti-absconding commitment bond. 100% refunded upon completion; forfeited to Sponsor/Hirer if ${roleLabel.toLowerCase()} goes into hiding or abandons the agreement.`,
   };
 }
 

@@ -1,0 +1,171 @@
+{
+  "custodyEntries": {},
+  "wallets": {
+    "dev_farmer_famer01": {
+      "walletId": "ff_btc_dev_farmer_famer01",
+      "userId": "dev_farmer_famer01",
+      "role": "Farmer",
+      "displayName": "Adewale Ogunleye (FAMER01)",
+      "walletType": "unconfigured",
+      "custodyModel": "external-self-custody",
+      "provider": "Hybrid (External Self-Custody Default / Opt-In Managed)",
+      "lightningEnabled": true,
+      "walletAddress": "",
+      "network": "testnet",
+      "connectionStatus": "Not Connected",
+      "consentAccepted": false,
+      "custodyExplanation": "Connect your own WebLN / Bitcoin wallet (recommended — you keep your keys) OR explicitly opt into a FarmFund managed custody wallet.",
+      "confirmedSats": 0,
+      "pendingSats": 0,
+      "escrowedSats": 0,
+      "availableSats": 0,
+      "esploraReachable": true,
+      "createdAt": "2026-11-30T17:25:42.886Z",
+      "updatedAt": "2026-11-30T17:25:48.696Z",
+      "lastVerifiedAt": "2026-11-30T17:25:42.886Z"
+    },
+    "dev_admin_famad01": {
+      "walletId": "ff_btc_dev_admin_famad01",
+      "userId": "dev_admin_famad01",
+      "role": "Admin",
+      "displayName": "FarmFund Chief Administrator (FAMAD01)",
+      "walletType": "unconfigured",
+      "custodyModel": "read-only-monitor",
+      "provider": "Hybrid (External Self-Custody Default / Opt-In Managed)",
+      "lightningEnabled": true,
+      "walletAddress": "",
+      "network": "testnet",
+      "connectionStatus": "Restricted (Admin Read-Only)",
+      "consentAccepted": false,
+      "custodyExplanation": "Administrators monitor wallets read-only and never send or custody commercial funds.",
+      "confirmedSats": 0,
+      "pendingSats": 0,
+      "escrowedSats": 0,
+      "availableSats": 0,
+      "esploraReachable": true,
+      "createdAt": "2026-11-30T17:26:21.798Z",
+      "updatedAt": "2026-11-30T17:26:21.798Z",
+      "lastVerifiedAt": "2026-11-30T17:26:21.798Z"
+    }
+  },
+  "transactions": [],
+  "supportEscrows": [],
+  "workerEscrows": [],
+  "auditLogs": [
+    {
+      "logId": "baud_1796059584538_nom6h",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_PASSWORD_CHANGED (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-11-30T17:26:24.538Z",
+      "result": "First-login password updated"
+    },
+    {
+      "logId": "baud_1796059581798_573aw",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-11-30T17:26:21.798Z",
+      "result": "Authenticated — Password change required on first login"
+    },
+    {
+      "logId": "baud_1796059545616_ox0ml",
+      "actorId": "dev_farmer_famer01",
+      "action": "DEV_PASSWORD_CHANGED (FAMER01)",
+      "targetUserId": "dev_farmer_famer01",
+      "walletId": "ff_btc_dev_farmer_famer01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-11-30T17:25:45.616Z",
+      "result": "First-login password updated"
+    },
+    {
+      "logId": "baud_1796059542887_qd3r3",
+      "actorId": "dev_farmer_famer01",
+      "action": "DEV_LOGIN_SUCCESS (FAMER01)",
+      "targetUserId": "dev_farmer_famer01",
+      "walletId": "ff_btc_dev_farmer_famer01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-11-30T17:25:42.887Z",
+      "result": "Authenticated — Password change required on first login"
+    }
+  ],
+  "idempotencyKeys": {},
+  "devAccounts": {
+    "FAMAD01": {
+      "code": "FAMAD01",
+      "userId": "dev_admin_famad01",
+      "role": "Admin",
+      "displayName": "FarmFund Chief Administrator (FAMAD01)",
+      "email": "admin.famad01@farmfund.ng",
+      "passwordHash": "84a5dd6cbdf1809cff812ace00419da9cad9039a456cd18d9d7ece3864bd0f73",
+      "mustChangePasswordOnFirstLogin": false
+    },
+    "WORK01": {
+      "code": "WORK01",
+      "userId": "dev_worker_work01",
+      "role": "Worker",
+      "displayName": "Musa Danjuma (WORK01)",
+      "email": "worker.work01@farmfund.ng",
+      "passwordHash": "103bee99de216c8a9523602c8c5a92617cd175c5d47cf1ec929cce00b0175608",
+      "mustChangePasswordOnFirstLogin": true
+    },
+    "FAMER01": {
+      "code": "FAMER01",
+      "userId": "dev_farmer_famer01",
+      "role": "Farmer",
+      "displayName": "Adewale Ogunleye (FAMER01)",
+      "email": "farmer.famer01@farmfund.ng",
+      "passwordHash": "c32dc5b684042bd353008b6c890e8ec9a64e81823d0ea096f30b1bef561addf6",
+      "mustChangePasswordOnFirstLogin": false
+    },
+    "SUPV01": {
+      "code": "SUPV01",
+      "userId": "dev_supervisor_supv01",
+      "role": "Supervisor",
+      "displayName": "Ibrahim Bello · Field Supervisor (SUPV01)",
+      "email": "supervisor.supv01@farmfund.ng",
+      "passwordHash": "103bee99de216c8a9523602c8c5a92617cd175c5d47cf1ec929cce00b0175608",
+      "mustChangePasswordOnFirstLogin": true
+    },
+    "SPON01": {
+      "code": "SPON01",
+      "userId": "dev_sponsor_spon01",
+      "role": "Sponsor",
+      "sponsorType": "individual",
+      "displayName": "Chukwuma Okafor · Individual Sponsor (SPON01)",
+      "email": "sponsor.spon01@farmfund.ng",
+      "passwordHash": "103bee99de216c8a9523602c8c5a92617cd175c5d47cf1ec929cce00b0175608",
+      "mustChangePasswordOnFirstLogin": true
+    },
+    "COMP01": {
+      "code": "COMP01",
+      "userId": "dev_company_comp01",
+      "role": "Sponsor",
+      "sponsorType": "organisation",
+      "displayName": "AgroVanguard Capital NG Ltd (COMP01)",
+      "email": "treasury.comp01@agrovanguard.ng",
+      "passwordHash": "103bee99de216c8a9523602c8c5a92617cd175c5d47cf1ec929cce00b0175608",
+      "mustChangePasswordOnFirstLogin": true
+    }
+  },
+  "escrowVaultAddress": "tb1qh86j4n7welpcmjxy2jkdpmmh4dsu2p8csywevp",
+  "escrowVaultEncryptedSecret": {
+    "ivHex": "c2d8b68295a3dd1f97bb7053",
+    "authTagHex": "993e1871b5c1e9a590278eb7899976d9",
+    "cipherTextHex": "4e8378406ffb2bfbe1e4fc17887323f792826f86d5d934a4774c6de662e1d6d833d96687993b474f551bb5f82038a3e0698a23db4fd0ad42137cb3771ee5ce39"
+  },
+  "historicalStellarRecords": {
+    "migratedAt": "2026-11-30T17:24:30.937Z",
+    "sourceFileFound": false,
+    "wallets": {},
+    "transactions": [],
+    "supportEscrows": [],
+    "workerEscrows": [],
+    "activations": [],
+    "auditLogs": []
+  }
+}

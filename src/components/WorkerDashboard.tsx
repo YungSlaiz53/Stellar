@@ -8,12 +8,18 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  AcademyLesson,
   AcceptanceFeeRecord,
+  BitcoinAcademyProgress,
+  BitcoinMerchant,
   Conversation,
   DirectMessage,
   FARM_WORK_CATEGORIES,
+  MarketplaceOrder,
+  MerchantPaymentRequest,
   PlatformNotification,
   PlatformUser,
+  ProduceListing,
   WorkerAgreement,
   WorkerApplication,
   WorkerPayment,
@@ -23,7 +29,10 @@ import {
 import { PrimaryRoleTab, RoleDashboardShell } from './RoleDashboardShell';
 import { VerificationBanner } from './VerificationBanner';
 import { MessageRecipientOption, MessagingCenter } from './MessagingCenter';
-import { StellarWalletDashboard } from './StellarWalletDashboard';
+import { BitcoinWalletDashboard } from './BitcoinWalletDashboard';
+import { BitcoinAcademy } from './BitcoinAcademy';
+import { ProduceMarketplace } from './ProduceMarketplace';
+import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
 
 interface WorkerDashboardProps {
   user: PlatformUser;
@@ -37,6 +46,13 @@ interface WorkerDashboardProps {
   messages: DirectMessage[];
   notifications: PlatformNotification[];
   unreadCount: number;
+  academyLessons?: AcademyLesson[];
+  academyProgress?: BitcoinAcademyProgress[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  merchants?: BitcoinMerchant[];
+  merchantPaymentRequests?: MerchantPaymentRequest[];
+  onRefreshSnapshot?: () => Promise<void>;
   onApplyForJob: (params: {
     workerRequestId: string;
     proposedWageNaira: number;
@@ -73,6 +89,13 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
   messages,
   notifications,
   unreadCount,
+  academyLessons = [],
+  academyProgress = [],
+  produceListings = [],
+  marketplaceOrders = [],
+  merchants = [],
+  merchantPaymentRequests = [],
+  onRefreshSnapshot,
   onApplyForJob,
   onWithdrawApplication,
   onConfirmWageReceipt,
@@ -348,7 +371,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
               <div>
                 <p className="font-bold">
-                  Action Required: Lock Your Anti-Absconding Acceptance Fee (USDC)
+                  Action Required: Lock Your Anti-Absconding Acceptance Fee (Bitcoin Bond)
                 </p>
                 <p className="mt-0.5 text-amber-900">
                   Lock your refundable 5% commitment bond before starting hired farm work. 100%
@@ -615,8 +638,8 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                           <p className="font-bold text-[#243629]">
                             {fee.agreementTitle} · Hirer: {fee.beneficiaryName}
                           </p>
-                          <p className="mt-0.5 font-mono font-bold text-[#116B32]">
-                            Acceptance Fee: {fee.feeAmountUsdc.toFixed(2)} USDC (₦
+                          <p className="mt-0.5 font-mono font-bold text-[#116B32] tabular-nums">
+                            Acceptance Fee: {(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats (₦
                             {fee.feeAmountNaira.toLocaleString('en-NG')})
                           </p>
                           {fee.abscondedReason && (
@@ -640,7 +663,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                                     await onLockAcceptanceFee(fee.id);
                                     setActionMsg({
                                       type: 'ok',
-                                      text: `Acceptance Fee (${fee.feeAmountUsdc.toFixed(2)} USDC) locked in escrow. It will be 100% refunded upon work completion.`,
+                                      text: `Acceptance Fee (${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats) locked in bond. It will be 100% refunded upon work completion.`,
                                     });
                                   } catch (err: unknown) {
                                     setActionMsg({
@@ -656,7 +679,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                                 }}
                                 className="rounded-lg bg-[#159B42] px-3.5 py-1.5 font-bold text-white hover:bg-[#116B32]"
                               >
-                                Lock Acceptance Fee ({fee.feeAmountUsdc.toFixed(2)} USDC)
+                                Lock Acceptance Fee ({(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats)
                               </button>
                             )}
                         </div>
@@ -731,20 +754,51 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-[#116B32]">
                 <Wallet className="h-4 w-4" />
-                <span>Embedded Worker Wage Wallet (Receive &amp; Send Stellar USDC Directly)</span>
+                <span>Worker Bitcoin &amp; Lightning Wallet (Receive &amp; Send BTC / Sats Directly)</span>
               </div>
-              <StellarWalletDashboard
+              <BitcoinWalletDashboard
                 userId={user.id}
                 userName={user.fullName}
                 role="Worker"
                 supportRequests={[]}
                 workerRequests={workerRequests}
                 acceptanceFees={acceptanceFees}
+                onPaymentRecorded={onRefreshSnapshot}
                 onLockAcceptanceFee={onLockAcceptanceFee}
               />
             </div>
           )}
         </div>
+      )}
+
+      {primaryTab === 'Academy' && (
+        <BitcoinAcademy
+          userId={user.id}
+          userName={user.fullName}
+          initialLessons={academyLessons}
+          initialProgress={academyProgress}
+          onProgressUpdated={onRefreshSnapshot}
+        />
+      )}
+
+      {primaryTab === 'Marketplace' && (
+        <ProduceMarketplace
+          userId={user.id}
+          role={user.role}
+          listings={produceListings}
+          orders={marketplaceOrders}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
+      )}
+
+      {primaryTab === 'Merchants' && (
+        <BitcoinMerchantNetwork
+          userId={user.id}
+          role={user.role}
+          merchants={merchants}
+          paymentRequests={merchantPaymentRequests}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
       )}
 
       {primaryTab === 'Messages' && (

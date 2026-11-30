@@ -678,6 +678,8 @@ export interface PlatformSettings {
   id: string;
   platformName: string;
   activeNetwork: StellarNetworkType;
+  bitcoinNetwork?: BitcoinNetworkType;
+  ngnOnrampEnabled?: boolean;
   requireEmailVerification: boolean;
   defaultThirtyPercentNoticeEnabled: boolean;
   updatedBy: string;
@@ -685,7 +687,7 @@ export interface PlatformSettings {
 }
 
 // ============================================================================
-// STELLAR EMBEDDED WALLET, USDC & SOROBAN ESCROW TYPES (PRESERVED)
+// STELLAR EMBEDDED WALLET, USDC & SOROBAN ESCROW TYPES (PRESERVED HISTORICAL)
 // ============================================================================
 
 export type StellarNetworkType = 'TESTNET' | 'PUBLIC';
@@ -755,7 +757,12 @@ export type WalletTransactionType =
   | 'Post-Work Farmer Settlement'
   | 'Post-Work Worker Wage USDC'
   | 'Supervision Fee USDC'
-  | 'Testnet XLM → Circle USDC Swap';
+  | 'Testnet XLM → Circle USDC Swap'
+  | 'Bitcoin Direct Payment'
+  | 'Bitcoin Lightning Payment'
+  | 'Bitcoin Produce Purchase'
+  | 'Bitcoin Merchant Payment'
+  | 'Bitcoin Withdrawal';
 
 export type AcceptanceFeeStatus =
   | 'Pending Deposit'
@@ -778,7 +785,10 @@ export interface AcceptanceFeeRecord {
   agreedPrincipalNaira: number;
   feeAmountNaira: number;
   feeAmountUsdc: number;
-  assetCode: 'USDC';
+  feeAmountSats?: number;
+  exchangeRateNgnPerBtc?: number;
+  quoteTimestamp?: string;
+  assetCode: 'BTC' | 'USDC';
   status: AcceptanceFeeStatus;
   escrowReference: string;
   transactionHash: string;
@@ -820,12 +830,16 @@ export interface SupportFundingAgreementRecord {
   requestId: string;
   requestTitle?: string;
   contributionAmount: number;
-  asset: 'USDC' | 'XLM';
+  contributionAmountSats?: number;
+  amountNgnReference?: number;
+  exchangeRateNgnPerBtc?: number;
+  asset: 'BTC' | 'USDC' | 'XLM';
   shareType: ShareArrangementType;
   agreedSharePercentage: 0 | 30;
   conditions: string;
   acceptanceRecords: string;
   escrowAddress: string;
+  custodyArchitecture?: string;
   transactionHash: string;
   status: 'Created' | 'Funded in Escrow' | 'Released to Farmer' | 'Refunded' | 'Disputed';
   createdAt: string;
@@ -842,9 +856,11 @@ export interface WorkerPaymentAgreementRecord {
   workerRequestId: string;
   jobTitle?: string;
   agreedWage: number;
-  paymentAsset: 'USDC' | 'XLM';
+  paymentAsset: 'BTC' | 'USDC' | 'XLM';
   paymentAmount: number;
+  paymentAmountSats?: number;
   conversionRateUsedNgnPerUsdc?: number;
+  exchangeRateNgnPerBtc?: number;
   sponsorShareDeducted?: 0;
   workStatus: 'Assigned' | 'In Progress' | 'Work Confirmed';
   paymentStatus: 'Pending Funding' | 'Escrow Funded' | 'Released to Worker' | 'Confirmed Paid';
@@ -876,8 +892,398 @@ export interface WalletAuditLog {
 }
 
 // ============================================================================
-// FULL HYDRATED PLATFORM SNAPSHOT RETURNED FROM BACKEND
+// BITCOIN & LIGHTNING HYBRID INFRASTRUCTURE TYPES (ACTIVE SYSTEM)
 // ============================================================================
+
+export type BitcoinNetworkType = 'mainnet' | 'testnet' | 'signet';
+
+export type BitcoinWalletType = 'external' | 'managed' | 'unconfigured';
+
+export type BitcoinCustodyModel =
+  | 'external-self-custody'
+  | 'opt-in-managed-provider'
+  | 'read-only-monitor';
+
+export type BitcoinConnectionStatus =
+  | 'Not Connected'
+  | 'External Wallet Connected'
+  | 'Managed Wallet Active'
+  | 'Pending Consent'
+  | 'Restricted (Admin Read-Only)';
+
+export type BitcoinPaymentMethod = 'lightning' | 'onchain';
+
+export type BitcoinPaymentStatus =
+  | 'Draft'
+  | 'Pending Payment'
+  | 'Payment Detected'
+  | 'Payment Confirmed'
+  | 'Withdrawal Requested'
+  | 'Failed'
+  | 'Expired'
+  | 'Cancelled'
+  | 'Refunded';
+
+export type NgnSettlementStatus =
+  | 'Not Requested (BTC Only)'
+  | 'Bitcoin Payment Received'
+  | 'Conversion Requested'
+  | 'Conversion Pending'
+  | 'NGN Settlement Completed'
+  | 'Conversion Failed';
+
+export interface ExchangeRateQuote {
+  quoteId: string;
+  baseCurrency: 'BTC';
+  quoteCurrency: 'NGN';
+  ngnPerBtc: number;
+  source: string;
+  quotedAt: string;
+  expiresAt: string;
+  isFallback?: boolean;
+}
+
+export interface BitcoinWalletRecord {
+  walletId: string;
+  userId: string;
+  role: UserRole;
+  sponsorType?: SponsorType;
+  displayName?: string;
+  organisationName?: string;
+  authorisedRepresentatives?: OrganisationRepresentative[];
+  walletType: BitcoinWalletType;
+  custodyModel: BitcoinCustodyModel;
+  provider: string;
+  externalWalletConnector?: 'webln' | 'unisat' | 'xverse' | 'manual-address' | 'bip21';
+  walletAddress: string;
+  lightningAddressOrPubkey?: string;
+  lightningEnabled: boolean;
+  network: BitcoinNetworkType;
+  connectionStatus: BitcoinConnectionStatus;
+  consentAccepted: boolean;
+  consentAcceptedAt?: string;
+  custodyExplanation: string;
+  confirmedSats: number;
+  pendingSats: number;
+  escrowedSats: number;
+  availableSats: number;
+  esploraReachable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastVerifiedAt: string;
+}
+
+export interface BitcoinTransactionRecord {
+  transactionId: string;
+  userId: string;
+  recipientId: string;
+  recipientName?: string;
+  walletId: string;
+  transactionType:
+    | 'Direct Transfer'
+    | 'Sponsor Support Deposit'
+    | 'Sponsor Support Release'
+    | 'Sponsor Support Refund'
+    | 'Farm Sponsorship Disbursement'
+    | 'Post-Work Farmer Settlement'
+    | 'Supervision Fee Payment'
+    | 'Worker Wage Payment'
+    | 'Acceptance Fee Deposit'
+    | 'Acceptance Fee Refund'
+    | 'Acceptance Fee Forfeit'
+    | 'Produce Marketplace Order'
+    | 'Merchant Payment'
+    | 'Managed Wallet Withdrawal'
+    | 'Deposit';
+  paymentMethod: BitcoinPaymentMethod;
+  network: BitcoinNetworkType;
+  isSimulatedOrTestnet: boolean;
+  amountSats: number;
+  amountBtcDisplay: string;
+  amountNgnReference: number;
+  exchangeRate: number;
+  quoteId?: string;
+  quoteTimestamp: string;
+  quoteExpiresAt?: string;
+  providerReference: string;
+  bolt11Invoice?: string;
+  bip21Uri?: string;
+  senderAddress: string;
+  recipientAddress: string;
+  blockchainTransactionHash: string;
+  confirmations: number;
+  paymentStatus: BitcoinPaymentStatus;
+  ngnSettlementStatus: NgnSettlementStatus;
+  memoReference?: string;
+  relatedRequestId?: string;
+  relatedAgreementId?: string;
+  relatedOrderId?: string;
+  relatedMerchantId?: string;
+  explorerUrl?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  confirmedAt?: string;
+}
+
+export interface BitcoinNetworkStatus {
+  network: BitcoinNetworkType;
+  provider: string;
+  lightningEnabled: boolean;
+  lightningProvider: string;
+  ngnOnrampEnabled: boolean;
+  ngnOnrampProvider: string;
+  esploraUrl: string;
+  blockHeight?: number;
+  reachable: boolean;
+  mainnetAutoEnabled: false;
+  checkedAt: string;
+}
+
+// ============================================================================
+// FARMFUND BITCOIN ACADEMY (ENGLISH & HAUSA, LOW-BANDWIDTH)
+// ============================================================================
+
+export type AcademyLanguage = 'en' | 'ha';
+
+export type AcademyCategory =
+  | 'Bitcoin Basics'
+  | 'Wallets & Keys'
+  | 'Lightning & Payments'
+  | 'Safety & Pricing'
+  | 'Agriculture & Commerce';
+
+export interface AcademyQuizQuestion {
+  id: string;
+  questionEn: string;
+  questionHa: string;
+  optionsEn: string[];
+  optionsHa: string[];
+  correctOptionIndex: number;
+  explanationEn: string;
+  explanationHa: string;
+}
+
+export interface AcademyLesson {
+  id: string;
+  order: number;
+  slug: string;
+  category: AcademyCategory;
+  titleEn: string;
+  titleHa: string;
+  summaryEn: string;
+  summaryHa: string;
+  contentEn: string[];
+  contentHa: string[];
+  stepsEn: string[];
+  stepsHa: string[];
+  practicalDemoType:
+    | 'sats-converter'
+    | 'address-checker'
+    | 'lightning-vs-onchain'
+    | 'fee-estimator'
+    | 'scam-detector'
+    | 'ngn-quote-timer'
+    | 'none';
+  imageUrl?: string;
+  estimatedMinutes: number;
+  published: boolean;
+  quiz: AcademyQuizQuestion[];
+  updatedAt: string;
+}
+
+export interface BitcoinAcademyProgress {
+  id: string;
+  userId: string;
+  lessonId: string;
+  progress: number; // 0..100
+  completionStatus: 'Not Started' | 'In Progress' | 'Completed';
+  quizScore: number; // 0..100
+  attempts: number;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// AGRICULTURAL PRODUCE MARKETPLACE (PART 7 — NO NEW ROLE NEEDED)
+// ============================================================================
+
+export type ProduceCategory =
+  | 'Grains & Cereals'
+  | 'Tubers & Roots'
+  | 'Vegetables & Fruits'
+  | 'Livestock & Poultry'
+  | 'Processed Farm Goods'
+  | 'Legumes & Oilseeds';
+
+export type ProduceOrderStatus =
+  | 'Draft'
+  | 'Pending Payment'
+  | 'Payment Detected'
+  | 'Payment Confirmed'
+  | 'Processing'
+  | 'Ready for Collection'
+  | 'Shipped'
+  | 'Delivered'
+  | 'Cancelled'
+  | 'Disputed'
+  | 'Refunded';
+
+export interface ProduceListing {
+  id: string;
+  farmerId: string;
+  farmerName: string;
+  farmName: string;
+  location: string;
+  title: string;
+  category: ProduceCategory;
+  description: string;
+  unitLabel: string;
+  availableQuantity: number;
+  priceNgn: number;
+  photographs: string[];
+  isAvailable: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProduceOrderItem {
+  listingId: string;
+  title: string;
+  unitLabel: string;
+  quantity: number;
+  unitPriceNgn: number;
+  subtotalNgn: number;
+}
+
+export interface MarketplaceOrder {
+  orderId: string;
+  buyerId: string;
+  buyerName: string;
+  buyerRole: UserRole;
+  farmerId: string;
+  farmerName: string;
+  farmerLocation: string;
+  produceItems: ProduceOrderItem[];
+  totalNgnReference: number;
+  totalSats: number;
+  exchangeRate: number;
+  quoteId: string;
+  quoteExpiresAt: string;
+  paymentMethod: BitcoinPaymentMethod;
+  paymentReference: string;
+  paymentStatus: BitcoinPaymentStatus;
+  deliveryStatus: ProduceOrderStatus;
+  deliveryMethod: 'Farm Collection' | 'Local Delivery';
+  deliveryAddress: string;
+  deliveryNotes?: string;
+  blockchainTransactionHash?: string;
+  createdAt: string;
+  updatedAt: string;
+  confirmedAt?: string;
+  deliveredAt?: string;
+}
+
+// ============================================================================
+// BITCOIN MERCHANT NETWORK (PART 8 — 8 AGRICULTURAL CATEGORIES)
+// ============================================================================
+
+export const MERCHANT_CATEGORIES = [
+  'Agricultural input suppliers',
+  'Seed suppliers',
+  'Fertilizer sellers',
+  'Equipment providers',
+  'Produce buyers',
+  'Food sellers',
+  'Transport providers',
+  'Other local services',
+] as const;
+
+export type MerchantCategory = (typeof MERCHANT_CATEGORIES)[number];
+
+export interface BitcoinMerchant {
+  merchantId: string;
+  ownerUserId: string;
+  businessName: string;
+  category: MerchantCategory;
+  location: string;
+  contact: string;
+  description: string;
+  paymentCapabilities: {
+    onchainBitcoin: boolean;
+    lightningNetwork: boolean;
+    bip21Qr: boolean;
+  };
+  bitcoinAddress: string;
+  lightningAddress?: string;
+  verificationStatus: ProfileVerificationStatus;
+  verifiedByAdminId?: string;
+  verifiedAt?: string;
+  reportedIssuesCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MerchantInfoReport {
+  id: string;
+  merchantId: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: 'Open' | 'Reviewed';
+  createdAt: string;
+}
+
+export interface MerchantPaymentRequest {
+  requestId: string;
+  merchantId: string;
+  merchantName: string;
+  payerUserId?: string;
+  amountNgnReference: number;
+  amountSats: number;
+  exchangeRate: number;
+  quoteExpiresAt: string;
+  paymentMethod: BitcoinPaymentMethod;
+  bip21Uri: string;
+  bolt11Invoice?: string;
+  paymentReference: string;
+  paymentStatus: BitcoinPaymentStatus;
+  verifiedByBackend: boolean;
+  blockchainTransactionHash?: string;
+  memo?: string;
+  createdAt: string;
+  confirmedAt?: string;
+}
+
+// ============================================================================
+// COMMUNITY IMPACT DASHBOARD (PART 9 — REAL-WORLD ADOPTION ONLY)
+// ============================================================================
+
+export type ImpactActivityType =
+  | 'ACADEMY_LESSON_COMPLETED'
+  | 'WALLET_SAFETY_COMPLETED'
+  | 'PAYMENT_PROCEDURE_PASSED'
+  | 'BITCOIN_RECEIVED_REAL'
+  | 'BITCOIN_SENT_REAL'
+  | 'PRODUCE_ORDER_PAID'
+  | 'WORKER_WAGE_PAID_BTC'
+  | 'MERCHANT_PAYMENT_CONFIRMED'
+  | 'SPONSOR_AGREEMENT_FUNDED_BTC';
+
+export interface ImpactRecord {
+  id: string;
+  participantId: string;
+  participantRole: UserRole;
+  activityType: ImpactActivityType;
+  activityDate: string;
+  verificationStatus: 'Verified' | 'Pending';
+  associatedTransactionId?: string;
+  amountSats?: number;
+  amountNgnReference?: number;
+  network: BitcoinNetworkType;
+  isSimulatedOrTestnet: boolean;
+  communityId: string;
+  createdAt: string;
+}
 
 export interface RegistrationPayload {
   role: PublicUserRole;

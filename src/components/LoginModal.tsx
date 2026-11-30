@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import { ArrowLeft, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import type { PlatformUser, PublicUserRole, SponsorType, UserRole } from '../types/farmfund';
+import { apiFetch, setSessionCredentials } from '../utils/apiClient';
 
 interface LoginModalProps {
   initialMode?: 'public' | 'admin';
   onBackToHome: () => void;
   onGoToRoleRegistration: (role: PublicUserRole) => void;
-  onAuthenticated: (user: PlatformUser, snapshot: Record<string, unknown>) => void;
+  onAuthenticated: (
+    user: PlatformUser,
+    snapshot: Record<string, unknown>,
+    sessionToken?: string
+  ) => void;
   onGoogleLogin: (role: PublicUserRole) => Promise<void>;
 }
 
@@ -54,11 +59,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         error?: string;
         user?: PlatformUser;
         snapshot?: Record<string, unknown>;
+        sessionToken?: string;
       };
       if (!res.ok || !data.user || !data.snapshot) {
         throw new Error(data.error || 'Invalid credentials.');
       }
-      onAuthenticated(data.user, data.snapshot);
+      onAuthenticated(data.user, data.snapshot, data.sessionToken);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Sign in failed.');
     } finally {
@@ -75,7 +81,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/stellar/auth/dev-account', {
+      const res = await fetch('/api/auth/dev-account', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -91,9 +97,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         sponsorType?: SponsorType;
         mustChangePasswordOnFirstLogin?: boolean;
         user?: PlatformUser;
+        sessionToken?: string;
       };
       if (!res.ok || !data.userId || !data.role || !data.user) {
         throw new Error(data.error || 'Account authentication failed.');
+      }
+
+      if (data.sessionToken) {
+        setSessionCredentials(data.userId, data.sessionToken);
       }
 
       if (data.mustChangePasswordOnFirstLogin) {
@@ -104,14 +115,19 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         return;
       }
 
-      const snapRes = await fetch(
+      const snapRes = await apiFetch(
         `/api/platform/state?userId=${encodeURIComponent(data.userId)}`
       );
       const snapData = (await snapRes.json()) as {
         user: PlatformUser;
         snapshot: Record<string, unknown>;
+        sessionToken?: string;
       };
-      onAuthenticated(snapData.user || data.user, snapData.snapshot || {});
+      onAuthenticated(
+        snapData.user || data.user,
+        snapData.snapshot || {},
+        snapData.sessionToken || data.sessionToken
+      );
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Account sign in failed.');
     } finally {
@@ -132,24 +148,32 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/stellar/auth/change-password', {
+      const res = await apiFetch('/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accountCode: pendingCode, newPassword }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; sessionToken?: string };
       if (!res.ok) {
         throw new Error(data.error || 'Unable to update password.');
       }
       if (pendingUser) {
-        const snapRes = await fetch(
+        if (data.sessionToken) {
+          setSessionCredentials(pendingUser.id, data.sessionToken);
+        }
+        const snapRes = await apiFetch(
           `/api/platform/state?userId=${encodeURIComponent(pendingUser.id)}`
         );
         const snapData = (await snapRes.json()) as {
           user: PlatformUser;
           snapshot: Record<string, unknown>;
+          sessionToken?: string;
         };
-        onAuthenticated(snapData.user || pendingUser, snapData.snapshot || {});
+        onAuthenticated(
+          snapData.user || pendingUser,
+          snapData.snapshot || {},
+          snapData.sessionToken || data.sessionToken
+        );
       }
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Password change failed.');

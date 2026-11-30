@@ -11,15 +11,21 @@ import {
   User,
 } from 'lucide-react';
 import {
+  AcademyLesson,
   AcceptanceFeeRecord,
   AssistanceType,
+  BitcoinAcademyProgress,
+  BitcoinMerchant,
   Conversation,
   DirectMessage,
   FARM_WORK_CATEGORIES,
   FarmerProfile,
+  MarketplaceOrder,
+  MerchantPaymentRequest,
   OrganisationProfile,
   PlatformNotification,
   PlatformUser,
+  ProduceListing,
   ShareArrangementType,
   SponsorFundingAgreement,
   SponsorOffer,
@@ -38,14 +44,16 @@ import {
 } from '../types/farmfund';
 import {
   calculateSponsorThirtyPercentShare,
-  computeUsdcFromNaira,
   validateSupportRequestDraft,
   validateWorkerRequestDraft,
 } from '../utils/farmfundLogic';
 import { PrimaryRoleTab, RoleDashboardShell } from './RoleDashboardShell';
 import { VerificationBanner } from './VerificationBanner';
 import { MessageRecipientOption, MessagingCenter } from './MessagingCenter';
-import { StellarWalletDashboard, type WalletPaymentPrefill } from './StellarWalletDashboard';
+import { BitcoinWalletDashboard, type WalletPaymentPrefill } from './BitcoinWalletDashboard';
+import { BitcoinAcademy } from './BitcoinAcademy';
+import { ProduceMarketplace } from './ProduceMarketplace';
+import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
 
 interface FarmerDashboardProps {
   user: PlatformUser;
@@ -68,6 +76,12 @@ interface FarmerDashboardProps {
   messages: DirectMessage[];
   notifications: PlatformNotification[];
   unreadCount: number;
+  academyLessons?: AcademyLesson[];
+  academyProgress?: BitcoinAcademyProgress[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  merchants?: BitcoinMerchant[];
+  merchantPaymentRequests?: MerchantPaymentRequest[];
   onCreateSupportRequest: (draft: Partial<SupportRequest>) => Promise<void>;
   onRespondToSponsorOffer: (
     offerId: string,
@@ -130,6 +144,12 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
   messages,
   notifications,
   unreadCount,
+  academyLessons = [],
+  academyProgress = [],
+  produceListings = [],
+  marketplaceOrders = [],
+  merchants = [],
+  merchantPaymentRequests = [],
   onCreateSupportRequest,
   onRespondToSponsorOffer,
   onOpenAgreementModal,
@@ -189,7 +209,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
   const [jobHours, setJobHours] = useState('7:00 AM - 3:00 PM');
   const [jobPayAmount, setJobPayAmount] = useState('10000');
   const [jobPayBasis, setJobPayBasis] = useState<WorkerPaymentBasis>('Per Worker (Total Task)');
-  const [jobPayMethod, setJobPayMethod] = useState('Embedded Stellar USDC Wallet');
+  const [jobPayMethod, setJobPayMethod] = useState('Bitcoin / Lightning Wallet');
   const [jobAckWageRule, setJobAckWageRule] = useState(false);
 
   // Supervision Invitation Form State
@@ -531,7 +551,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
               <div>
                 <p className="font-bold">
-                  Action Required: Lock Your Anti-Absconding Acceptance Fee (USDC)
+                  Action Required: Lock Your Anti-Absconding Acceptance Fee (Bitcoin Bond)
                 </p>
                 <p className="mt-0.5 text-amber-900">
                   Lock your 5% Farmer commitment bond for active sponsorship support. It is 100%
@@ -1200,10 +1220,9 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                                 openWalletWithPrefill({
                                   recipientUserId: pay.workerId,
                                   recipientName: pay.workerName,
-                                  amountUsdc: computeUsdcFromNaira(pay.amountNaira).toFixed(2),
                                   amountNaira: pay.amountNaira,
-                                  assetCode: 'USDC',
-                                  transactionType: 'Post-Work Worker Wage USDC',
+                                  assetCode: 'BTC',
+                                  transactionType: 'Worker Wage Payment',
                                   memoReference: `Wage ${pay.jobTitle}`.slice(0, 28),
                                   purpose: 'POST_WORK_WORKER_WAGE',
                                   relatedAgreementId: pay.workerAgreementId,
@@ -1212,7 +1231,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                               }
                               className="rounded-lg border border-emerald-700 bg-white px-3 py-1 font-bold text-[#116B32] hover:bg-[#EAF6EC]"
                             >
-                              Pay Worker Wage (USDC)
+                              Pay Worker Wage (BTC)
                             </button>
                           )}
                         </div>
@@ -1233,7 +1252,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                     Acceptance Fees — Anti-Absconding Bonds ({acceptanceFees.length})
                   </h2>
                   <p className="mt-1 text-xs text-amber-950">
-                    Farmers and hired Workers lock a 5% refundable USDC commitment bond (₦1,000–₦25,000)
+                    Farmers and hired Workers lock a 5% refundable Bitcoin commitment bond (₦1,000–₦25,000 equivalent in sats)
                     to prevent absconding or going into hiding. Refunded 100% upon verified
                     completion.
                   </p>
@@ -1249,8 +1268,8 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                               {fee.agreementTitle} · {fee.obligorRole}: {fee.obligorName} →{' '}
                               {fee.beneficiaryName}
                             </p>
-                            <p className="mt-0.5 font-mono font-bold text-[#116B32]">
-                              Bond: {fee.feeAmountUsdc.toFixed(2)} USDC (₦
+                            <p className="mt-0.5 font-mono font-bold text-[#116B32] tabular-nums">
+                              Bond: {(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats (₦
                               {fee.feeAmountNaira.toLocaleString('en-NG')})
                             </p>
                             {fee.abscondedReason && (
@@ -1274,7 +1293,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                                       await onLockAcceptanceFee(fee.id);
                                       setFeedback({
                                         type: 'ok',
-                                        text: `Acceptance Fee (${fee.feeAmountUsdc.toFixed(2)} USDC) locked in escrow.`,
+                                        text: `Acceptance Fee (${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats) locked in bond.`,
                                       });
                                     } catch (err: unknown) {
                                       setFeedback({
@@ -1290,7 +1309,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                                   }}
                                   className="rounded-lg bg-[#159B42] px-3.5 py-1.5 font-bold text-white hover:bg-[#116B32]"
                                 >
-                                  Lock Acceptance Fee ({fee.feeAmountUsdc.toFixed(2)} USDC)
+                                  Lock Acceptance Fee ({(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats)
                                 </button>
                               )}
                             {fee.status === 'Locked in Escrow' &&
@@ -1309,7 +1328,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                                         );
                                         setFeedback({
                                           type: 'ok',
-                                          text: `Refunded ${fee.feeAmountUsdc.toFixed(2)} USDC acceptance fee to ${fee.obligorName}.`,
+                                          text: `Refunded ${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats acceptance fee to ${fee.obligorName}.`,
                                         });
                                       } catch (err: unknown) {
                                         setFeedback({
@@ -1370,7 +1389,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                                     setAbscondReason('');
                                     setFeedback({
                                       type: 'ok',
-                                      text: `Acceptance fee (${fee.feeAmountUsdc.toFixed(2)} USDC) forfeited and Admin mediation dispute logged.`,
+                                      text: `Acceptance fee (${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats) forfeited and Admin mediation dispute logged.`,
                                     });
                                   } catch (err: unknown) {
                                     setFeedback({
@@ -1462,9 +1481,9 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                                   recipientUserId: agr.assignedSupervisorId,
                                   recipientName:
                                     agr.assignedSupervisorName || 'Assigned Supervisor',
-                                  amountUsdc: '15.00',
-                                  assetCode: 'USDC',
-                                  transactionType: 'Supervision Fee USDC',
+                                  amountNaira: 15000,
+                                  assetCode: 'BTC',
+                                  transactionType: 'Supervision Fee Payment',
                                   memoReference: `Supv ${agr.requestTitle}`.slice(0, 28),
                                   purpose: 'SUPERVISION_FEE',
                                   relatedAgreementId: agr.id,
@@ -1472,7 +1491,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                               }
                               className="rounded-xl border border-emerald-300 bg-[#EAF6EC] px-3 py-2 font-bold text-[#116B32]"
                             >
-                              Pay Supervisor (USDC)
+                              Pay Supervisor (BTC)
                             </button>
                           )}
                         </div>
@@ -1605,9 +1624,9 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                             openWalletWithPrefill({
                               recipientUserId: asg.supervisorId,
                               recipientName: asg.supervisorName,
-                              amountUsdc: '15.00',
-                              assetCode: 'USDC',
-                              transactionType: 'Supervision Fee USDC',
+                              amountNaira: 15000,
+                              assetCode: 'BTC',
+                              transactionType: 'Supervision Fee Payment',
                               memoReference: `Supv ${asg.projectTitle}`.slice(0, 28),
                               purpose: 'SUPERVISION_FEE',
                               relatedAgreementId: asg.agreementId,
@@ -1615,7 +1634,7 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
                           }
                           className="rounded-lg border border-emerald-300 bg-white px-3 py-1 font-bold text-[#116B32]"
                         >
-                          Pay Supervisor (USDC)
+                          Pay Supervisor (BTC)
                         </button>
                       </div>
                     ))}
@@ -1625,9 +1644,9 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
             </div>
           )}
 
-          {/* 5. EMBEDDED STELLAR WALLET */}
+          {/* 5. BITCOIN & LIGHTNING WALLET */}
           {subView === 'Wallet' && (
-            <StellarWalletDashboard
+            <BitcoinWalletDashboard
               userId={user.id}
               userName={user.fullName}
               role="Farmer"
@@ -1641,6 +1660,36 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
             />
           )}
         </div>
+      )}
+
+      {primaryTab === 'Academy' && (
+        <BitcoinAcademy
+          userId={user.id}
+          userName={user.fullName}
+          initialLessons={academyLessons}
+          initialProgress={academyProgress}
+          onProgressUpdated={onRefreshSnapshot}
+        />
+      )}
+
+      {primaryTab === 'Marketplace' && (
+        <ProduceMarketplace
+          userId={user.id}
+          role={user.role}
+          listings={produceListings}
+          orders={marketplaceOrders}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
+      )}
+
+      {primaryTab === 'Merchants' && (
+        <BitcoinMerchantNetwork
+          userId={user.id}
+          role={user.role}
+          merchants={merchants}
+          paymentRequests={merchantPaymentRequests}
+          onRefresh={onRefreshSnapshot || (() => {})}
+        />
       )}
 
       {primaryTab === 'Messages' && (
