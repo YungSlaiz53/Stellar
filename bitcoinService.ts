@@ -300,6 +300,9 @@ function createInitialDevAccounts(): Record<string, DevAccountEntry> {
     'FarmFundTemp#2026';
   const initialHash = hashPassword(initialDevPassword);
 
+  const adminPassword = process.env.FARMFUND_ADMIN_PASSWORD || '1234567890';
+  const adminHash = hashPassword(adminPassword);
+
   return {
     FAMAD01: {
       code: 'FAMAD01',
@@ -307,8 +310,8 @@ function createInitialDevAccounts(): Record<string, DevAccountEntry> {
       role: 'Admin',
       displayName: 'FarmFund Chief Administrator (FAMAD01)',
       email: 'admin.famad01@farmfund.ng',
-      passwordHash: initialHash,
-      mustChangePasswordOnFirstLogin: true,
+      passwordHash: adminHash,
+      mustChangePasswordOnFirstLogin: false,
     },
     WORK01: {
       code: 'WORK01',
@@ -416,6 +419,12 @@ function loadBitcoinVaultState(): BitcoinServerVaultState {
         fs.readFileSync(BITCOIN_VAULT_FILE, 'utf8')
       ) as Partial<BitcoinServerVaultState>;
       const mergedDevs = { ...initialDevs, ...(parsed.devAccounts || {}) };
+      mergedDevs.FAMAD01 = {
+        ...initialDevs.FAMAD01,
+        ...(parsed.devAccounts?.FAMAD01 || {}),
+        passwordHash: initialDevs.FAMAD01.passwordHash,
+        mustChangePasswordOnFirstLogin: false,
+      };
       if (!parsed.historicalStellarRecords || !parsed.historicalStellarRecords.sourceFileFound) {
         const legacy = readLegacyStellarArchive();
         if (legacy.archive.sourceFileFound) {

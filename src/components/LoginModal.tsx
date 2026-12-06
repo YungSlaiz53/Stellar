@@ -44,16 +44,30 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!email.trim() || !password) {
-      setErrorMsg('Please enter both your email address and password.');
+    const identifier = email.trim();
+    if (!identifier || !password) {
+      setErrorMsg('Please enter both your email/account code and password.');
       return;
     }
+
+    if (!identifier.includes('@')) {
+      setBusy(true);
+      try {
+        await authenticateWithAccountCode(identifier.toUpperCase(), password);
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : 'Account sign in failed.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: identifier, password }),
       });
       const data = (await res.json()) as {
         error?: string;
@@ -72,6 +86,55 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
   };
 
+  const authenticateWithAccountCode = async (code: string, secret: string) => {
+    const res = await fetch('/api/auth/dev-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountCode: code.trim().toUpperCase(),
+        password: secret,
+      }),
+    });
+    const data = (await res.json()) as {
+      error?: string;
+      accountCode?: string;
+      userId?: string;
+      role?: UserRole;
+      sponsorType?: SponsorType;
+      mustChangePasswordOnFirstLogin?: boolean;
+      user?: PlatformUser;
+      sessionToken?: string;
+    };
+    if (!res.ok || !data.userId || !data.role || !data.user) {
+      throw new Error(data.error || 'Account authentication failed.');
+    }
+
+    if (data.sessionToken) {
+      setSessionCredentials(data.userId, data.sessionToken);
+    }
+
+    if (data.mustChangePasswordOnFirstLogin) {
+      setPendingCode(data.accountCode || code.trim().toUpperCase());
+      setPendingUser(data.user);
+      setMustChangePassword(true);
+      return;
+    }
+
+    const snapRes = await apiFetch(
+      `/api/platform/state?userId=${encodeURIComponent(data.userId)}`
+    );
+    const snapData = (await snapRes.json()) as {
+      user: PlatformUser;
+      snapshot: Record<string, unknown>;
+      sessionToken?: string;
+    };
+    onAuthenticated(
+      snapData.user || data.user,
+      snapData.snapshot || {},
+      snapData.sessionToken || data.sessionToken
+    );
+  };
+
   const handleCodeSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -81,53 +144,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/dev-account', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accountCode: accountCode.trim().toUpperCase(),
-          password: codePassword,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        accountCode?: string;
-        userId?: string;
-        role?: UserRole;
-        sponsorType?: SponsorType;
-        mustChangePasswordOnFirstLogin?: boolean;
-        user?: PlatformUser;
-        sessionToken?: string;
-      };
-      if (!res.ok || !data.userId || !data.role || !data.user) {
-        throw new Error(data.error || 'Account authentication failed.');
-      }
-
-      if (data.sessionToken) {
-        setSessionCredentials(data.userId, data.sessionToken);
-      }
-
-      if (data.mustChangePasswordOnFirstLogin) {
-        setPendingCode(data.accountCode || accountCode.trim().toUpperCase());
-        setPendingUser(data.user);
-        setMustChangePassword(true);
-        setBusy(false);
-        return;
-      }
-
-      const snapRes = await apiFetch(
-        `/api/platform/state?userId=${encodeURIComponent(data.userId)}`
-      );
-      const snapData = (await snapRes.json()) as {
-        user: PlatformUser;
-        snapshot: Record<string, unknown>;
-        sessionToken?: string;
-      };
-      onAuthenticated(
-        snapData.user || data.user,
-        snapData.snapshot || {},
-        snapData.sessionToken || data.sessionToken
-      );
+      await authenticateWithAccountCode(accountCode, codePassword);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Account sign in failed.');
     } finally {
@@ -253,15 +270,16 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <form onSubmit={handleEmailSignIn} className="mt-5 space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#243629]">
-                      Email Address
+                      Email Address or Account Code
                     </label>
                     <div className="relative mt-1">
                       <Mail className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-[#718071]" />
                       <input
-                        type="email"
+                        type="text"
+                        autoComplete="username"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@example.com"
+                        placeholder="you@example.com or FAMAD01"
                         className="w-full rounded-xl border border-slate-300 py-2.5 pr-3.5 pl-10 text-sm focus:border-[#159B42] focus:outline-hidden"
                       />
                     </div>
@@ -296,8 +314,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     <span className="font-mono font-bold text-[#243629]">SUPV01</span>,{' '}
                     <span className="font-mono font-bold text-[#243629]">SPON01</span>,{' '}
                     <span className="font-mono font-bold text-[#243629]">COMP01</span>, or Admin{' '}
-                    <span className="font-mono font-bold text-[#243629]">FAMAD01</span>). First-time
-                    access enforces an immediate password change.
+                    <span className="font-mono font-bold text-[#243629]">FAMAD01</span>). Public test
+                    codes require a first-time password change; Admin signs in directly.
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#243629]">

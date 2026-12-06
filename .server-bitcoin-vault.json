@@ -53,6 +53,26 @@
   "workerEscrows": [],
   "auditLogs": [
     {
+      "logId": "baud_1796580320409_zq3e4",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-06T18:05:20.410Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1796580310743_np7k1",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-06T18:05:10.743Z",
+      "result": "Authenticated"
+    },
+    {
       "logId": "baud_1796059584538_nom6h",
       "actorId": "dev_admin_famad01",
       "action": "DEV_PASSWORD_CHANGED (FAMAD01)",
@@ -101,7 +121,7 @@
       "role": "Admin",
       "displayName": "FarmFund Chief Administrator (FAMAD01)",
       "email": "admin.famad01@farmfund.ng",
-      "passwordHash": "84a5dd6cbdf1809cff812ace00419da9cad9039a456cd18d9d7ece3864bd0f73",
+      "passwordHash": "1581cf1eaa0e701980e6dccb4942463e38884b75ab2a45e3293b354f0320749d",
       "mustChangePasswordOnFirstLogin": false
     },
     "WORK01": {
