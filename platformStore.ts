@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import type {
@@ -80,7 +81,9 @@ import {
   verifyTxHashOnEsplora,
 } from './bitcoinService';
 
-const PLATFORM_FILE = path.resolve(process.cwd(), '.farmfund-platform.json');
+const STORAGE_DIR =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME ? os.tmpdir() : process.cwd();
+const PLATFORM_FILE = path.resolve(STORAGE_DIR, '.farmfund-platform.json');
 
 interface StoredCredential {
   userId: string;

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import type {
@@ -88,7 +89,9 @@ export function getBitcoinConfig() {
   };
 }
 
-const BITCOIN_VAULT_FILE = path.resolve(process.cwd(), '.server-bitcoin-vault.json');
+const VAULT_STORAGE_DIR =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME ? os.tmpdir() : process.cwd();
+const BITCOIN_VAULT_FILE = path.resolve(VAULT_STORAGE_DIR, '.server-bitcoin-vault.json');
 const LEGACY_STELLAR_VAULT_FILE = path.resolve(process.cwd(), '.server-stellar-vault.json');
 
 const MASTER_KEY_MATERIAL =

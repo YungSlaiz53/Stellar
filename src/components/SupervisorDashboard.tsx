@@ -32,6 +32,7 @@ import { BitcoinWalletDashboard } from './BitcoinWalletDashboard';
 import { BitcoinAcademy } from './BitcoinAcademy';
 import { ProduceMarketplace } from './ProduceMarketplace';
 import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
+import { GmailWorkspacePanel } from './GmailWorkspacePanel';
 
 interface SupervisorDashboardProps {
   user: PlatformUser;
@@ -739,6 +740,14 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
           availableRecipients={availableRecipients}
           onSendMessage={onSendMessage}
           onMarkConversationRead={onMarkConversationRead}
+        />
+      )}
+
+      {primaryTab === 'Gmail' && (
+        <GmailWorkspacePanel
+          userDisplayName={user.fullName}
+          userRole="Supervisor"
+          userEmail={user.email}
         />
       )}
 

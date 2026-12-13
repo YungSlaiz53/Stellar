@@ -6,9 +6,7 @@ import {
   ClipboardCheck,
   Handshake,
   HelpCircle,
-  Lock,
   Mail,
-  ShieldCheck,
   Sprout,
   Users,
   Wallet,
@@ -174,9 +172,9 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                 </button>
               </div>
 
-              {/* Honest Live Summary — Never displays fake numbers when database is empty */}
-              <div className="rounded-2xl border border-emerald-900/10 bg-white p-4">
-                {hasVerifiedLiveActivity && summary ? (
+              {/* Honest Live Summary — Displays only when verified accounts exist */}
+              {hasVerifiedLiveActivity && summary && (
+                <div className="rounded-2xl border border-emerald-900/10 bg-white p-4">
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                     <div>
                       <p className="text-[11px] font-semibold text-[#718071]">Registered Workers</p>
@@ -203,17 +201,8 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
                       </p>
                     </div>
                   </div>
-                ) : (
-                  <div className="flex items-start gap-3 text-xs text-[#718071]">
-                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#159B42]" />
-                    <p>
-                      <strong className="text-[#243629]">Verified Live Platform Activity:</strong>{' '}
-                      No simulated user counts or artificial job numbers are displayed here. Choose
-                      your account role below to create a verified FarmFund workspace.
-                    </p>
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-6">
@@ -256,10 +245,6 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
               <h2 className="mt-1 font-display text-2xl font-bold text-[#243629] sm:text-3xl">
                 Four connected agricultural roles with clear boundaries
               </h2>
-              <p className="mt-2 text-sm text-[#718071]">
-                Every user registers directly into their primary role and enters a tailored
-                workspace designed strictly around their agricultural responsibilities.
-              </p>
             </div>
 
             <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -320,10 +305,6 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
               <h2 className="mt-1.5 font-display text-3xl font-bold text-[#243629] sm:text-4xl">
                 Select your role before registration begins
               </h2>
-              <p className="mt-2.5 text-sm text-[#718071]">
-                Each registration button opens a dedicated onboarding form built specifically for
-                that role&apos;s documents, profile requirements, and dashboard permissions.
-              </p>
             </div>
 
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
@@ -649,10 +630,9 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
             <button
               type="button"
               onClick={() => onOpenSignIn('admin')}
-              className="inline-flex items-center gap-1 text-[#718071] hover:text-[#243629]"
+              className="inline-flex items-center text-[#718071] hover:text-[#243629]"
             >
-              <Lock className="h-3 w-3" />
-              <span>Admin Access</span>
+              <span>@hosted_by_us</span>
             </button>
           </div>
         </div>

@@ -33,6 +33,7 @@ import { BitcoinWalletDashboard } from './BitcoinWalletDashboard';
 import { BitcoinAcademy } from './BitcoinAcademy';
 import { ProduceMarketplace } from './ProduceMarketplace';
 import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
+import { GmailWorkspacePanel } from './GmailWorkspacePanel';
 
 interface WorkerDashboardProps {
   user: PlatformUser;
@@ -811,6 +812,14 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
           availableRecipients={availableRecipients}
           onSendMessage={onSendMessage}
           onMarkConversationRead={onMarkConversationRead}
+        />
+      )}
+
+      {primaryTab === 'Gmail' && (
+        <GmailWorkspacePanel
+          userDisplayName={user.fullName}
+          userRole="Worker"
+          userEmail={user.email}
         />
       )}
 

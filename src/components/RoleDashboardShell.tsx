@@ -4,6 +4,7 @@ import {
   BookOpen,
   LayoutDashboard,
   LogOut,
+  Mail,
   MessageSquare,
   ShoppingBag,
   Store,
@@ -17,6 +18,7 @@ export type PrimaryRoleTab =
   | 'Marketplace'
   | 'Merchants'
   | 'Messages'
+  | 'Gmail'
   | 'Profile';
 
 interface RoleDashboardShellProps {
@@ -47,13 +49,19 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
         : 'Individual Sponsor'
       : role;
 
-  const navItems: { tab: PrimaryRoleTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { tab: 'Dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { tab: 'Academy', label: 'Academy', icon: BookOpen },
-    { tab: 'Marketplace', label: 'Produce', icon: ShoppingBag },
-    { tab: 'Merchants', label: 'Merchants', icon: Store },
-    { tab: 'Messages', label: 'Messages', icon: MessageSquare },
-    { tab: 'Profile', label: 'Profile', icon: User },
+  const navItems: {
+    tab: PrimaryRoleTab;
+    label: string;
+    mobileLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { tab: 'Dashboard', label: 'Dashboard', mobileLabel: 'Home', icon: LayoutDashboard },
+    { tab: 'Academy', label: 'Academy', mobileLabel: 'Academy', icon: BookOpen },
+    { tab: 'Marketplace', label: 'Produce', mobileLabel: 'Produce', icon: ShoppingBag },
+    { tab: 'Merchants', label: 'Merchants', mobileLabel: 'Shops', icon: Store },
+    { tab: 'Messages', label: 'Messages', mobileLabel: 'Chat', icon: MessageSquare },
+    { tab: 'Gmail', label: 'Gmail', mobileLabel: 'Gmail', icon: Mail },
+    { tab: 'Profile', label: 'Profile', mobileLabel: 'Profile', icon: User },
   ];
 
   return (
@@ -145,8 +153,8 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
         aria-label={`${role} Mobile Navigation`}
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid h-14 max-w-lg grid-cols-6 items-center px-1">
-          {navItems.map(({ tab, label, icon: Icon }) => (
+        <div className="mx-auto grid h-14 max-w-lg grid-cols-7 items-center px-1">
+          {navItems.map(({ tab, mobileLabel, icon: Icon }) => (
             <button
               key={tab}
               type="button"
@@ -156,9 +164,9 @@ export const RoleDashboardShell: React.FC<RoleDashboardShellProps> = ({
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span className="mt-0.5 text-[10px] font-bold">{label}</span>
+              <span className="mt-0.5 text-[10px] font-bold">{mobileLabel}</span>
               {tab === 'Messages' && unreadCount > 0 && (
-                <span className="absolute top-0.5 right-2.5 rounded-full bg-[#159B42] px-1 font-mono text-[9px] font-bold text-white">
+                <span className="absolute top-0.5 right-2 rounded-full bg-[#159B42] px-1 font-mono text-[9px] font-bold text-white">
                   {unreadCount}
                 </span>
               )}

@@ -107,6 +107,7 @@ declare global {
       sendPayment?: (paymentRequest: string) => Promise<{ preimage: string }>;
     };
     unisat?: {
+      getAccounts?: () => Promise<string[]>;
       requestAccounts: () => Promise<string[]>;
     };
   }
@@ -314,6 +315,21 @@ export const BitcoinWalletDashboard: React.FC<BitcoinWalletDashboardProps> = ({
     }
   };
 
+  const formatExternalWalletError = (err: unknown, fallback: string): string => {
+    const rawMsg =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message?: unknown }).message || '')
+          : typeof err === 'string'
+            ? err
+            : '';
+    if (rawMsg.toLowerCase().includes('at least one account')) {
+      return 'Your browser wallet extension does not have an active account yet. Create or unlock an account in the extension, or paste your public Bitcoin address below.';
+    }
+    return rawMsg || fallback;
+  };
+
   const handleConnectWebLn = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -331,7 +347,7 @@ export const BitcoinWalletDashboard: React.FC<BitcoinWalletDashboardProps> = ({
         setSuccessMsg('WebLN wallet detected. Confirm your public receiving Bitcoin address below to link it cleanly.');
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'WebLN connection cancelled.');
+      setErrorMsg(formatExternalWalletError(err, 'WebLN connection cancelled.'));
     }
   };
 
@@ -342,13 +358,25 @@ export const BitcoinWalletDashboard: React.FC<BitcoinWalletDashboardProps> = ({
       return;
     }
     try {
-      const accounts = await window.unisat.requestAccounts();
+      let accounts: string[] = [];
+      if (typeof window.unisat.getAccounts === 'function') {
+        try {
+          accounts = await Promise.resolve(window.unisat.getAccounts());
+        } catch {
+          accounts = [];
+        }
+      }
+      if (!accounts || accounts.length === 0) {
+        accounts = await Promise.resolve(window.unisat.requestAccounts());
+      }
       if (accounts[0]) {
         setExternalAddrInput(accounts[0]);
         setExternalConnector('unisat');
+      } else {
+        setErrorMsg('No Bitcoin account was returned by Unisat. Create or unlock an account in the extension, or paste your address below.');
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unisat connection cancelled.');
+      setErrorMsg(formatExternalWalletError(err, 'Unisat connection cancelled.'));
     }
   };
 

@@ -53,6 +53,36 @@
   "workerEscrows": [],
   "auditLogs": [
     {
+      "logId": "baud_1797198092845_disvc",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-13T21:41:32.845Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797197922012_ycptm",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-13T21:38:42.012Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797197887922_4q502",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-13T21:38:07.922Z",
+      "result": "Authenticated"
+    },
+    {
       "logId": "baud_1796580320409_zq3e4",
       "actorId": "dev_admin_famad01",
       "action": "DEV_LOGIN_SUCCESS (FAMAD01)",

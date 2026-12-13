@@ -1,6 +1,97 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      (function () {
+        if (window.__farmfundExtensionGuardInstalled) return;
+        window.__farmfundExtensionGuardInstalled = true;
+        function extractDetails(reason) {
+          if (!reason) return { message: '', stack: '', code: undefined };
+          if (reason instanceof Error) {
+            return {
+              message: reason.message || '',
+              stack: reason.stack || '',
+              code: reason.code,
+            };
+          }
+          if (typeof reason === 'string') {
+            return { message: reason, stack: '', code: undefined };
+          }
+          if (typeof reason === 'object') {
+            var msg = typeof reason.message === 'string' ? reason.message : '';
+            if (!msg) {
+              try {
+                msg = JSON.stringify(reason);
+              } catch (e) {
+                msg = '';
+              }
+            }
+            return {
+              message: msg,
+              stack: typeof reason.stack === 'string' ? reason.stack : '',
+              code: reason.code,
+            };
+          }
+          return { message: '', stack: '', code: undefined };
+        }
+        function isNoise(reason, source) {
+          var d = extractDetails(reason);
+          var src = String(source || d.stack || '').toLowerCase();
+          var msg = String(d.message || '').toLowerCase();
+          if (
+            src.indexOf('chrome-extension://') === 0 ||
+            src.indexOf('moz-extension://') === 0 ||
+            src.indexOf('safari-extension://') === 0 ||
+            src.indexOf('nkbihfbeogaeaoehlefnkodbefgpgknn') !== -1 ||
+            src.indexOf('inpage.js') !== -1
+          ) {
+            return true;
+          }
+          if (
+            msg.indexOf('failed to connect to metamask') !== -1 ||
+            msg.indexOf('wallet must has at least one account') !== -1 ||
+            (msg.indexOf('metamask') !== -1 && msg.indexOf('inpage.js') !== -1)
+          ) {
+            return true;
+          }
+          if ((d.code === 4001 || d.code === '4001') && src.indexOf('/src/') === -1) {
+            return true;
+          }
+          return false;
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (isNoise(event.error || event.message, event.filename)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            if (isNoise(event.reason, '')) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        if (typeof console !== 'undefined' && typeof console.error === 'function') {
+          var origConsoleError = console.error.bind(console);
+          console.error = function () {
+            for (var i = 0; i < arguments.length; i++) {
+              if (isNoise(arguments[i], '')) {
+                return;
+              }
+            }
+            return origConsoleError.apply(console, arguments);
+          };
+        }
+      })();
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FarmFund — Bitcoin-Powered Agricultural Support, Jobs, Produce &amp; Academy</title>

@@ -57,6 +57,7 @@ import {
 import { computeSeparatedPlatformMetrics } from '../utils/farmfundLogic';
 import { apiJson } from '../utils/apiClient';
 import { BitcoinImpactDashboard } from './BitcoinImpactDashboard';
+import { GmailWorkspacePanel } from './GmailWorkspacePanel';
 
 export type AdminTab =
   | 'Verification & Users'
@@ -70,7 +71,8 @@ export type AdminTab =
   | 'Bitcoin Wallets & Archive'
   | 'Bitcoin Academy CMS'
   | 'Merchants & Produce'
-  | 'Community Impact';
+  | 'Community Impact'
+  | 'Gmail';
 
 interface AdminDashboardProps {
   adminUser: PlatformUser;
@@ -333,23 +335,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <div className="min-h-screen bg-[#F5F8F3] text-[#243629]">
       {/* Top Restricted Admin Bar */}
       <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <span className="font-display text-2xl font-bold tracking-tight text-[#116B32]">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#116B32] whitespace-nowrap">
               FarmFund
             </span>
-            <span className="rounded-lg bg-[#116B32] px-2.5 py-1 text-[11px] font-bold text-white">
-              Role: Admin Console
+            <span className="whitespace-nowrap shrink-0 rounded-lg bg-[#116B32] px-2.5 py-1 text-[11px] font-bold text-white">
+              <span className="hidden sm:inline">Role: </span>Admin Console
             </span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <span className="hidden text-xs font-semibold text-[#718071] sm:inline">
               {adminUser.fullName}
             </span>
             <button
               type="button"
               onClick={onSignOut}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#243629] hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#243629] hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <LogOut className="h-3.5 w-3.5 text-[#718071]" />
               <span>Sign Out</span>
@@ -468,6 +470,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               'Bitcoin Academy CMS',
               'Merchants & Produce',
               'Community Impact',
+              'Gmail',
             ] as AdminTab[]
           ).map((tab) => (
             <button
@@ -1459,6 +1462,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* 12. COMMUNITY BITCOIN IMPACT DASHBOARD */}
         {activeTab === 'Community Impact' && <BitcoinImpactDashboard />}
+
+        {/* 13. ADMIN GMAIL WORKSPACE */}
+        {activeTab === 'Gmail' && (
+          <GmailWorkspacePanel
+            userDisplayName={adminUser.fullName}
+            userRole="Admin"
+            userEmail={adminUser.email}
+            partnerContacts={users
+              .filter((u) => u.role !== 'Admin')
+              .map((u) => ({
+                name: u.fullName,
+                role: u.role,
+                email: u.email,
+                contextLabel: u.verificationStatus,
+              }))}
+          />
+        )}
       </main>
     </div>
   );

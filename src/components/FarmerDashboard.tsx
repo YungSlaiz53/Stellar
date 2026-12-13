@@ -54,6 +54,7 @@ import { BitcoinWalletDashboard, type WalletPaymentPrefill } from './BitcoinWall
 import { BitcoinAcademy } from './BitcoinAcademy';
 import { ProduceMarketplace } from './ProduceMarketplace';
 import { BitcoinMerchantNetwork } from './BitcoinMerchantNetwork';
+import { GmailWorkspacePanel } from './GmailWorkspacePanel';
 
 interface FarmerDashboardProps {
   user: PlatformUser;
@@ -1702,6 +1703,28 @@ export const FarmerDashboard: React.FC<FarmerDashboardProps> = ({
           availableRecipients={availableRecipients}
           onSendMessage={onSendMessage}
           onMarkConversationRead={onMarkConversationRead}
+        />
+      )}
+
+      {primaryTab === 'Gmail' && (
+        <GmailWorkspacePanel
+          userDisplayName={user.fullName}
+          userRole="Farmer"
+          userEmail={user.email}
+          partnerContacts={[
+            ...sponsorProfiles.map((sp) => ({
+              name: sp.fullName,
+              role: 'Sponsor',
+              email: sp.email,
+              contextLabel: 'Farm Support Enquiry',
+            })),
+            ...supervisorProfiles.map((sv) => ({
+              name: sv.fullName,
+              role: 'Supervisor',
+              email: sv.email,
+              contextLabel: 'Field Supervision',
+            })),
+          ]}
         />
       )}
 

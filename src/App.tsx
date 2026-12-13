@@ -35,7 +35,7 @@ import type {
   WorkerProfile,
   WorkerRequest,
 } from './types/farmfund';
-import { logOutUser, signInWithGoogle } from './firebase';
+import { formatFirebaseAuthError, logOutUser, signInWithGoogle } from './firebase';
 import { apiJson, clearSessionCredentials, setSessionCredentials } from './utils/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicHomePage } from './components/PublicHomePage';
@@ -182,10 +182,11 @@ export default function App() {
         });
         applyAuthPayload(data.user, data.snapshot, data.sessionToken);
       } catch (err: unknown) {
+        const diag = formatFirebaseAuthError(err);
         setGlobalError(
-          err instanceof Error
-            ? err.message
-            : 'Google Sign-In could not be completed. Use Email & Password or Account Code sign in.'
+          diag.isDomainBlocked
+            ? `${diag.userMessage} Add ${diag.currentHost} to Firebase Authorized domains & ${diag.currentOrigin} to Google OAuth Authorized JavaScript origins.`
+            : diag.userMessage
         );
       }
     },
