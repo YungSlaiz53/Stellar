@@ -47,13 +47,15 @@ const app = initializeApp(resolvedFirebaseConfig);
 const firestoreDatabaseId =
   env.VITE_FIREBASE_DATABASE_ID ||
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  'ai-studio-80d1c3f0-11ec-4bbc-b2e1-edce4beda9e0';
+  '';
 
 export const FIREBASE_PROJECT_ID = resolvedFirebaseConfig.projectId;
 export const FIREBASE_OAUTH_CLIENT_ID =
   (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
 
-export const db = getFirestore(app, firestoreDatabaseId);
+export const db = firestoreDatabaseId
+  ? getFirestore(app, firestoreDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -207,7 +209,9 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-testConnection();
+if (firestoreDatabaseId) {
+  void testConnection();
+}
 
 /**
  * Subscribes to Firebase Auth state changes, completes any pending OAuth redirect flow,

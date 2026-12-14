@@ -307,16 +307,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </form>
               ) : (
                 <form onSubmit={handleCodeSignIn} className="mt-5 space-y-4">
-                  <div className="rounded-xl border border-emerald-900/10 bg-[#F5F8F3] p-3 text-[11px] text-[#718071]">
-                    Enter your assigned account code (e.g.{' '}
-                    <span className="font-mono font-bold text-[#243629]">WORK01</span>,{' '}
-                    <span className="font-mono font-bold text-[#243629]">FAMER01</span>,{' '}
-                    <span className="font-mono font-bold text-[#243629]">SUPV01</span>,{' '}
-                    <span className="font-mono font-bold text-[#243629]">SPON01</span>,{' '}
-                    <span className="font-mono font-bold text-[#243629]">COMP01</span>, or Admin{' '}
-                    <span className="font-mono font-bold text-[#243629]">FAMAD01</span>). Public test
-                    codes require a first-time password change; Admin signs in directly.
-                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#243629]">
                       Account Code
