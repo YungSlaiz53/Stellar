@@ -35,27 +35,30 @@ const env =
     : {};
 
 const resolvedFirebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
-  projectId: env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
-  appId: env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
+  apiKey: firebaseConfig.apiKey || env.VITE_FIREBASE_API_KEY || '',
+  authDomain: firebaseConfig.authDomain || env.VITE_FIREBASE_AUTH_DOMAIN || '',
+  projectId: firebaseConfig.projectId || env.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: firebaseConfig.storageBucket || env.VITE_FIREBASE_STORAGE_BUCKET || '',
+  messagingSenderId:
+    firebaseConfig.messagingSenderId || env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+  appId: firebaseConfig.appId || env.VITE_FIREBASE_APP_ID || '',
 };
 
 const app = initializeApp(resolvedFirebaseConfig);
+const envDatabaseId =
+  env.VITE_FIREBASE_DATABASE_ID && env.VITE_FIREBASE_DATABASE_ID !== '(default)'
+    ? env.VITE_FIREBASE_DATABASE_ID
+    : '';
 const firestoreDatabaseId =
-  env.VITE_FIREBASE_DATABASE_ID ||
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  '';
+  envDatabaseId ||
+  'ai-studio-80d1c3f0-11ec-4bbc-b2e1-edce4beda9e0';
 
 export const FIREBASE_PROJECT_ID = resolvedFirebaseConfig.projectId;
 export const FIREBASE_OAUTH_CLIENT_ID =
   (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
 
-export const db = firestoreDatabaseId
-  ? getFirestore(app, firestoreDatabaseId)
-  : getFirestore(app);
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -121,6 +124,17 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthDiagnostic 
         'Your browser blocked the Google Sign-In popup. Allow popups for this site or use Full-Page Redirect Sign-In below.',
       isDomainBlocked: false,
       isPopupBlocked: true,
+      currentHost,
+      currentOrigin,
+    };
+  }
+
+  if (combined.includes('configuration-not-found')) {
+    return {
+      code: rawCode || 'auth/configuration-not-found',
+      userMessage: `Firebase Authentication is not configured for project "${FIREBASE_PROJECT_ID}". Enable Authentication and the Google Sign-In provider in Firebase Console.`,
+      isDomainBlocked: false,
+      isPopupBlocked: false,
       currentHost,
       currentOrigin,
     };
@@ -209,9 +223,7 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-if (firestoreDatabaseId) {
-  void testConnection();
-}
+testConnection();
 
 /**
  * Subscribes to Firebase Auth state changes, completes any pending OAuth redirect flow,

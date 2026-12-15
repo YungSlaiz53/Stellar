@@ -32,9 +32,4 @@ Set these in **Vercel → Project Settings → Environment Variables**:
 - `BITCOIN_CUSTODY_MASTER_KEY` / `BITCOIN_VAULT_SECRET` (random 32+ character string)
 - `BITCOIN_NETWORK` (`testnet` or `mainnet`)
 
-Optional Firebase client overrides (defaults to `firebase-applet-config.json`):
-- `VITE_FIREBASE_API_KEY`
-- `VITE_FIREBASE_AUTH_DOMAIN` (keep as `yarling-pottery-czbz0.firebaseapp.com` unless hosting custom auth handler)
-- `VITE_FIREBASE_PROJECT_ID`
-- `VITE_FIREBASE_DATABASE_ID` (`ai-studio-80d1c3f0-11ec-4bbc-b2e1-edce4beda9e0`)
-- `VITE_FIREBASE_APP_ID`
+Firebase client config (`firebase-applet-config.json` for project `yarling-pottery-czbz0` and Firestore database `ai-studio-80d1c3f0-11ec-4bbc-b2e1-edce4beda9e0`) is bundled automatically at build time — you do **not** need to set `VITE_FIREBASE_*` environment variables in Vercel (and should remove any legacy `VITE_FIREBASE_*` secrets pointing to older unconfigured projects).
