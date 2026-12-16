@@ -40,23 +40,34 @@ import {
   validateBitcoinSendDraft,
   buildBip21Uri,
 } from './src/utils/bitcoinLogic';
+import {
+  getBitcoinNetworkExplorerInfo,
+  normalizeAccountCode,
+  normalizeBitcoinNetworkSelection,
+} from './src/utils/farmfundLogic';
 
 // ============================================================================
 // SERVER CONFIGURATION (STRICTLY SERVER-SIDE SECRETS & SAFE DEFAULTS)
 // ============================================================================
 
+let runtimeBitcoinNetworkOverride: BitcoinNetworkType | null = null;
+
 export function getBitcoinConfig() {
-  const networkRaw = (process.env.BITCOIN_NETWORK || 'testnet').trim().toLowerCase();
+  const networkRaw = (
+    runtimeBitcoinNetworkOverride ||
+    process.env.BITCOIN_NETWORK ||
+    'testnet'
+  )
+    .trim()
+    .toLowerCase();
   const network: BitcoinNetworkType =
     networkRaw === 'mainnet' ? 'mainnet' : networkRaw === 'signet' ? 'signet' : 'testnet';
 
+  const explorerInfo = getBitcoinNetworkExplorerInfo(network);
   const esploraUrl =
-    (process.env.BITCOIN_RPC_URL || '').trim() ||
-    (network === 'mainnet'
-      ? 'https://mempool.space/api'
-      : network === 'signet'
-        ? 'https://mempool.space/signet/api'
-        : 'https://mempool.space/testnet/api');
+    runtimeBitcoinNetworkOverride
+      ? explorerInfo.esploraUrl
+      : (process.env.BITCOIN_RPC_URL || '').trim() || explorerInfo.esploraUrl;
 
   const provider = (process.env.BITCOIN_PROVIDER || 'esplora-bip21').trim();
   const providerApiKey = (process.env.BITCOIN_PROVIDER_API_KEY || '').trim();
@@ -247,7 +258,7 @@ export function rateLimitMiddleware(bucketName: string, maxRequests: number, win
 // ============================================================================
 
 export interface DevAccountEntry {
-  code: 'FAMAD01' | 'FAMER01' | 'SPON01' | 'COMP01' | 'WORK01' | 'SUPV01';
+  code: 'Farm Add' | 'FAMER01' | 'SPON01' | 'COMP01' | 'WORK01' | 'SUPV01';
   userId: string;
   role: UserRole;
   sponsorType?: SponsorType;
@@ -279,6 +290,7 @@ export interface HistoricalStellarRecordsArchive {
 }
 
 export interface BitcoinServerVaultState {
+  activeBitcoinNetwork?: BitcoinNetworkType;
   custodyEntries: Record<string, EncryptedBitcoinCustodyEntry>;
   wallets: Record<string, BitcoinWalletRecord>;
   transactions: BitcoinTransactionRecord[];
@@ -303,16 +315,17 @@ function createInitialDevAccounts(): Record<string, DevAccountEntry> {
     'FarmFundTemp#2026';
   const initialHash = hashPassword(initialDevPassword);
 
-  const adminPassword = process.env.FARMFUND_ADMIN_PASSWORD || '1234567890';
+  const adminPassword =
+    (process.env.FARMFUND_ADMIN_PASSWORD_OVERRIDE || '').trim() || '1234567890';
   const adminHash = hashPassword(adminPassword);
 
   return {
-    FAMAD01: {
-      code: 'FAMAD01',
+    'FARM ADD': {
+      code: 'Farm Add',
       userId: 'dev_admin_famad01',
       role: 'Admin',
-      displayName: 'FarmFund Chief Administrator (FAMAD01)',
-      email: 'admin.famad01@farmfund.ng',
+      displayName: 'FarmFund Chief Administrator (Farm Add)',
+      email: 'admin.farmadd@farmfund.ng',
       passwordHash: adminHash,
       mustChangePasswordOnFirstLogin: false,
     },
@@ -422,12 +435,21 @@ function loadBitcoinVaultState(): BitcoinServerVaultState {
         fs.readFileSync(BITCOIN_VAULT_FILE, 'utf8')
       ) as Partial<BitcoinServerVaultState>;
       const mergedDevs = { ...initialDevs, ...(parsed.devAccounts || {}) };
-      mergedDevs.FAMAD01 = {
-        ...initialDevs.FAMAD01,
-        ...(parsed.devAccounts?.FAMAD01 || {}),
-        passwordHash: initialDevs.FAMAD01.passwordHash,
+      delete mergedDevs.FAMAD01;
+      mergedDevs['FARM ADD'] = {
+        ...initialDevs['FARM ADD'],
+        code: 'Farm Add',
+        displayName: initialDevs['FARM ADD'].displayName,
+        email: initialDevs['FARM ADD'].email,
+        passwordHash: initialDevs['FARM ADD'].passwordHash,
         mustChangePasswordOnFirstLogin: false,
       };
+      const savedNetwork = parsed.activeBitcoinNetwork
+        ? normalizeBitcoinNetworkSelection(parsed.activeBitcoinNetwork)
+        : null;
+      if (savedNetwork) {
+        runtimeBitcoinNetworkOverride = savedNetwork;
+      }
       if (!parsed.historicalStellarRecords || !parsed.historicalStellarRecords.sourceFileFound) {
         const legacy = readLegacyStellarArchive();
         if (legacy.archive.sourceFileFound) {
@@ -435,6 +457,7 @@ function loadBitcoinVaultState(): BitcoinServerVaultState {
         }
       }
       return {
+        activeBitcoinNetwork: savedNetwork || undefined,
         custodyEntries: parsed.custodyEntries || {},
         wallets: parsed.wallets || {},
         transactions: parsed.transactions || [],
@@ -489,6 +512,38 @@ export function saveBitcoinVaultState(stateToSave: BitcoinServerVaultState = bit
   } catch {
     // Non-fatal in read-only filesystems
   }
+}
+
+export async function setRuntimeBitcoinNetwork(
+  targetNetwork: BitcoinNetworkType,
+  actorId: string
+): Promise<BitcoinNetworkStatus> {
+  const prevNetwork = getBitcoinConfig().network;
+  runtimeBitcoinNetworkOverride = targetNetwork;
+  bitcoinVaultState.activeBitcoinNetwork = targetNetwork;
+
+  const nowIso = new Date().toISOString();
+  for (const wallet of Object.values(bitcoinVaultState.wallets)) {
+    const canSyncSameAddressPrefix =
+      wallet.walletType === 'unconfigured' ||
+      wallet.role === 'Admin' ||
+      (prevNetwork !== 'mainnet' && targetNetwork !== 'mainnet');
+    if (canSyncSameAddressPrefix) {
+      wallet.network = targetNetwork;
+      wallet.updatedAt = nowIso;
+    }
+  }
+
+  appendBitcoinAuditLog({
+    actorId,
+    action: `BITCOIN_NETWORK_SWITCHED (${prevNetwork} -> ${targetNetwork})`,
+    targetUserId: 'platform',
+    walletId: 'PLATFORM_NETWORK',
+    result: `Active Bitcoin network switched from ${prevNetwork} to ${targetNetwork}`,
+  });
+
+  saveBitcoinVaultState();
+  return fetchBitcoinNetworkStatus();
 }
 
 export function appendBitcoinAuditLog(params: {
@@ -927,12 +982,12 @@ export function registerBitcoinRoutes(app: Express, hooks: BitcoinRouteHooks): v
       password?: string;
     };
 
-    const normalizedCode = (accountCode || '').trim().toUpperCase();
+    const normalizedCode = normalizeAccountCode(accountCode || '');
     const devAccount = bitcoinVaultState.devAccounts[normalizedCode];
     if (!devAccount) {
       res.status(404).json({
         error:
-          'Unknown development account code. Supported codes: FAMAD01, WORK01, FAMER01, SUPV01, SPON01, COMP01.',
+          'Unknown development account code. Supported codes: Farm Add, WORK01, FAMER01, SUPV01, SPON01, COMP01.',
       });
       return;
     }
@@ -1009,7 +1064,7 @@ export function registerBitcoinRoutes(app: Express, hooks: BitcoinRouteHooks): v
       accountCode?: string;
       newPassword?: string;
     };
-    const normalizedCode = (accountCode || '').trim().toUpperCase();
+    const normalizedCode = normalizeAccountCode(accountCode || '');
     const devAccount = bitcoinVaultState.devAccounts[normalizedCode];
     if (!devAccount) {
       res.status(404).json({ error: 'Development account not found.' });

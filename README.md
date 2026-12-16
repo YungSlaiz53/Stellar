@@ -47,5 +47,5 @@ Copy `.env.example` to `.env` and configure:
 | `BITCOIN_VAULT_SECRET` | Server-only AES-256-GCM vault encryption key | Server secret |
 | `AUTH_SESSION_SECRET` | Server-only HMAC bearer session token key | Server secret |
 | `NGN_ONRAMP_ENABLED` | Enable regulated NGN <-> BTC settlement partner | `false` |
-| `FARMFUND_DEV_INITIAL_PASSWORD` | Server-only temporary password for dev codes (`FAMAD01`, `WORK01`, `FAMER01`, `SUPV01`, `SPON01`, `COMP01`) | Server secret |
+| `FARMFUND_DEV_INITIAL_PASSWORD` | Server-only temporary password for dev codes (`Farm Add`, `WORK01`, `FAMER01`, `SUPV01`, `SPON01`, `COMP01`) | Server secret |
 

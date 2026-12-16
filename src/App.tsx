@@ -6,6 +6,7 @@ import type {
   AssistanceType,
   BitcoinAcademyProgress,
   BitcoinMerchant,
+  BitcoinNetworkType,
   Conversation,
   DirectMessage,
   DisputeRecord,
@@ -15,6 +16,7 @@ import type {
   MerchantPaymentRequest,
   OrganisationProfile,
   PlatformNotification,
+  PlatformSettings,
   PlatformUser,
   ProduceListing,
   ProfileVerificationStatus,
@@ -83,6 +85,7 @@ interface PlatformSnapshot {
   merchants?: BitcoinMerchant[];
   merchantReports?: MerchantInfoReport[];
   merchantPaymentRequests?: MerchantPaymentRequest[];
+  platformSettings?: PlatformSettings;
 }
 
 type PublicView =
@@ -579,6 +582,18 @@ export default function App() {
     setSnapshot(data.snapshot as unknown as PlatformSnapshot);
   };
 
+  const handleSwitchBitcoinNetwork = async (network: BitcoinNetworkType) => {
+    if (!currentUser || currentUser.role !== 'Admin') return;
+    const data = await apiJson<{ snapshot: Record<string, unknown> }>(
+      '/api/admin/bitcoin/network',
+      {
+        method: 'POST',
+        body: JSON.stringify({ network }),
+      }
+    );
+    setSnapshot(data.snapshot as unknown as PlatformSnapshot);
+  };
+
   if (restoringSession) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F5F8F3] text-sm font-semibold text-[#116B32]">
@@ -868,6 +883,7 @@ export default function App() {
               sponsorOffers={snapshot.sponsorOffers}
               workerRequests={snapshot.workerRequests}
               workerApplications={snapshot.workerApplications}
+              workerAgreements={snapshot.workerAgreements}
               sponsorAgreements={snapshot.supportAgreements}
               supervisionRequests={snapshot.supervisionRequests}
               supervisionAssignments={snapshot.supervisionAssignments}
@@ -881,6 +897,8 @@ export default function App() {
               marketplaceOrders={snapshot.marketplaceOrders || []}
               merchants={snapshot.merchants || []}
               merchantReports={snapshot.merchantReports || []}
+              activeBitcoinNetwork={snapshot.platformSettings?.bitcoinNetwork}
+              onSwitchBitcoinNetwork={handleSwitchBitcoinNetwork}
               onRefreshSnapshot={handleRefreshPlatformSnapshot}
               onReviewSponsorAgreement={setActiveAgreementModal}
               onVerifyUser={handleAdminVerifyUser}

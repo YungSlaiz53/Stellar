@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   Archive,
-  BarChart3,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
@@ -10,10 +10,10 @@ import {
   LogOut,
   RefreshCw,
   Scale,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Store,
-  UserCheck,
   Users,
   Wallet,
   XCircle,
@@ -25,6 +25,7 @@ import {
   AdminAuditLog,
   BitcoinMerchant,
   BitcoinNetworkStatus,
+  BitcoinNetworkType,
   BitcoinTransactionRecord,
   BitcoinWalletRecord,
   DisputeRecord,
@@ -35,6 +36,7 @@ import {
   PlatformUser,
   ProduceListing,
   ProfileVerificationStatus,
+  PublicUserRole,
   SponsorFundingAgreement,
   SponsorOffer,
   SponsorProfile,
@@ -48,19 +50,25 @@ import {
   VerificationApplication,
   WalletAuditLog,
   WalletTransaction,
+  WorkerAgreement,
   WorkerApplication,
   WorkerPayment,
   WorkerPaymentAgreementRecord,
   WorkerProfile,
   WorkerRequest,
 } from '../types/farmfund';
-import { computeSeparatedPlatformMetrics } from '../utils/farmfundLogic';
+import {
+  buildAdminRoleActivityOverview,
+  computeSeparatedPlatformMetrics,
+  getBitcoinNetworkExplorerInfo,
+} from '../utils/farmfundLogic';
 import { apiJson } from '../utils/apiClient';
 import { BitcoinImpactDashboard } from './BitcoinImpactDashboard';
 import { GmailWorkspacePanel } from './GmailWorkspacePanel';
 
 export type AdminTab =
   | 'Verification & Users'
+  | 'Role Activities'
   | 'Role Profiles'
   | 'Farm Support & Offers'
   | 'Worker Jobs & Applications'
@@ -89,6 +97,7 @@ interface AdminDashboardProps {
   sponsorOffers: SponsorOffer[];
   workerRequests: WorkerRequest[];
   workerApplications: WorkerApplication[];
+  workerAgreements?: WorkerAgreement[];
   sponsorAgreements: SponsorFundingAgreement[];
   supervisionRequests: SupervisionRequest[];
   supervisionAssignments: SupervisionAssignment[];
@@ -102,6 +111,8 @@ interface AdminDashboardProps {
   marketplaceOrders?: MarketplaceOrder[];
   merchants?: BitcoinMerchant[];
   merchantReports?: MerchantInfoReport[];
+  activeBitcoinNetwork?: BitcoinNetworkType;
+  onSwitchBitcoinNetwork?: (network: BitcoinNetworkType) => Promise<void>;
   onRefreshSnapshot?: () => Promise<void>;
   onReviewSponsorAgreement: (agreement: SponsorFundingAgreement) => void;
   onVerifyUser: (
@@ -128,6 +139,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   sponsorOffers,
   workerRequests,
   workerApplications,
+  workerAgreements = [],
   sponsorAgreements,
   supervisionRequests,
   supervisionAssignments,
@@ -141,6 +153,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   marketplaceOrders = [],
   merchants = [],
   merchantReports = [],
+  activeBitcoinNetwork,
+  onSwitchBitcoinNetwork,
   onRefreshSnapshot,
   onReviewSponsorAgreement,
   onVerifyUser,
@@ -150,6 +164,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({});
   const [verificationNotes, setVerificationNotes] = useState<Record<string, string>>({});
   const [roleFilter, setRoleFilter] = useState<string>('All');
+  const [activityRoleFilter, setActivityRoleFilter] = useState<'All' | PublicUserRole>('All');
+  const [activitySearch, setActivitySearch] = useState<string>('');
+  const [selectedActivityUserId, setSelectedActivityUserId] = useState<string | null>(null);
+  const [switchingNetwork, setSwitchingNetwork] = useState<boolean>(false);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
 
@@ -325,6 +343,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const currentNetwork: BitcoinNetworkType =
+    networkStatus?.network || activeBitcoinNetwork || 'testnet';
+  const explorerInfo = getBitcoinNetworkExplorerInfo(currentNetwork);
+
+  const handleNetworkChange = async (targetNetwork: BitcoinNetworkType) => {
+    if (!onSwitchBitcoinNetwork || targetNetwork === currentNetwork) return;
+    setSwitchingNetwork(true);
+    setAdminStatusMsg(null);
+    try {
+      await onSwitchBitcoinNetwork(targetNetwork);
+      await loadBitcoinAdminOverview();
+      setAdminStatusMsg(
+        `Active Bitcoin network switched to ${targetNetwork.toUpperCase()} (${getBitcoinNetworkExplorerInfo(targetNetwork).esploraUrl}).`
+      );
+    } catch (err: unknown) {
+      setAdminStatusMsg(
+        err instanceof Error ? err.message : 'Unable to switch Bitcoin network.'
+      );
+    } finally {
+      setSwitchingNetwork(false);
+    }
+  };
+
+  const roleActivityOverview = buildAdminRoleActivityOverview({
+    users,
+    supportRequests,
+    sponsorOffers,
+    workerRequests,
+    workerApplications,
+    workerAgreements,
+    sponsorAgreements,
+    workerPayments,
+    supervisionRequests,
+    supervisionAssignments,
+    supervisionReports,
+    produceListings,
+    marketplaceOrders,
+    acceptanceFees,
+    btcWallets,
+    btcTxs,
+    roleFilter: activityRoleFilter,
+    searchQuery: activitySearch,
+    selectedUserId: selectedActivityUserId || undefined,
+  });
+
   const filteredDirectoryUsers = users.filter((u) => {
     if (u.role === 'Admin') return false;
     if (roleFilter === 'All') return true;
@@ -424,7 +487,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="rounded-2xl border border-emerald-900/15 bg-[#EAF6EC] p-6">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[#116B32]">
-                Bitcoin &amp; Lightning Infrastructure (Read-Only)
+                Bitcoin &amp; Lightning Network
               </span>
               <Wallet className="h-4 w-4 text-[#159B42]" />
             </div>
@@ -442,11 +505,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#718071]">Network</p>
-                <p className="mt-0.5 font-mono text-sm font-bold uppercase text-[#243629]">
-                  {networkStatus?.network || 'testnet'}
+                <p className="text-xs text-[#718071]">Active Network</p>
+                <p
+                  data-testid="admin-active-network"
+                  className="mt-0.5 font-mono text-sm font-bold uppercase text-[#243629]"
+                >
+                  {currentNetwork}
                 </p>
               </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-emerald-900/10 pt-3">
+              {(['testnet', 'signet', 'mainnet'] as BitcoinNetworkType[]).map((net) => (
+                <button
+                  key={net}
+                  type="button"
+                  disabled={switchingNetwork || currentNetwork === net}
+                  onClick={() => void handleNetworkChange(net)}
+                  className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold uppercase transition-colors ${
+                    currentNetwork === net
+                      ? net === 'mainnet'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-[#116B32] text-white'
+                      : 'border border-emerald-900/20 bg-white text-[#243629] hover:bg-[#F5F8F3] disabled:opacity-50'
+                  }`}
+                >
+                  {net}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -459,6 +544,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {(
             [
               'Verification & Users',
+              'Role Activities',
               'Role Profiles',
               'Farm Support & Offers',
               'Worker Jobs & Applications',
@@ -628,6 +714,192 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* 1B. ROLE ACTIVITIES MONITOR (FARMERS, SPONSORS, SUPERVISORS, WORKERS) */}
+        {activeTab === 'Role Activities' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {(['Farmer', 'Sponsor', 'Supervisor', 'Worker'] as PublicUserRole[]).map((r) => {
+                const counts = roleActivityOverview.roleCounts[r];
+                const isSelected = activityRoleFilter === r;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      setActivityRoleFilter(isSelected ? 'All' : r);
+                      setSelectedActivityUserId(null);
+                    }}
+                    className={`rounded-2xl border p-4 text-left transition-colors ${
+                      isSelected
+                        ? 'border-[#159B42] bg-[#EAF6EC]'
+                        : 'border-slate-200 bg-white hover:border-[#159B42]/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#116B32]">
+                        {r}s
+                      </span>
+                      <Activity className="h-4 w-4 text-[#159B42]" />
+                    </div>
+                    <p className="mt-2 font-mono text-2xl font-bold text-[#243629] tabular-nums">
+                      {counts.actions}
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#718071]">
+                      activities across {counts.accounts} account{counts.accounts === 1 ? '' : 's'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-lg font-bold text-[#243629]">
+                    Farmers, Sponsors, Supervisors &amp; Workers Activity Monitor
+                  </h2>
+                  <p className="text-xs text-[#718071]">
+                    Inspect account-level engagement, agreements, field reports, wages, and Bitcoin activity across every role.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['All', 'Farmer', 'Sponsor', 'Supervisor', 'Worker'] as const).map((rf) => (
+                    <button
+                      key={rf}
+                      type="button"
+                      onClick={() => {
+                        setActivityRoleFilter(rf);
+                        setSelectedActivityUserId(null);
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                        activityRoleFilter === rf
+                          ? 'bg-[#159B42] text-white'
+                          : 'border border-slate-200 text-[#718071] hover:text-[#243629]'
+                      }`}
+                    >
+                      {rf === 'All' ? 'All Roles' : `${rf}s`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#718071]" />
+                  <input
+                    type="text"
+                    value={activitySearch}
+                    onChange={(e) => setActivitySearch(e.target.value)}
+                    placeholder="Filter by name, email, location, or activity..."
+                    className="w-full rounded-xl border border-slate-300 py-2 pr-3 pl-9 text-xs focus:border-[#159B42] focus:outline-hidden"
+                  />
+                </div>
+                {selectedActivityUserId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedActivityUserId(null)}
+                    className="rounded-lg border border-emerald-200 bg-[#EAF6EC] px-3 py-2 text-xs font-bold text-[#116B32]"
+                  >
+                    Clear Selected Account Filter ×
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="space-y-3 lg:col-span-5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#718071]">
+                    Accounts ({roleActivityOverview.userSummaries.length})
+                  </h3>
+                  {roleActivityOverview.userSummaries.length === 0 ? (
+                    <p className="rounded-xl bg-[#F5F8F3] p-4 text-xs text-[#718071]">
+                      No Farmers, Sponsors, Supervisors, or Workers match this filter yet.
+                    </p>
+                  ) : (
+                    <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
+                      {roleActivityOverview.userSummaries.map((summary) => {
+                        const isFocused = selectedActivityUserId === summary.userId;
+                        return (
+                          <button
+                            key={summary.userId}
+                            type="button"
+                            onClick={() =>
+                              setSelectedActivityUserId(isFocused ? null : summary.userId)
+                            }
+                            className={`w-full rounded-xl border p-3.5 text-left transition-colors ${
+                              isFocused
+                                ? 'border-[#159B42] bg-[#EAF6EC]'
+                                : 'border-slate-200 bg-white hover:border-[#159B42]/40'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-bold text-[#243629]">{summary.fullName}</p>
+                                <p className="text-[11px] text-[#718071]">
+                                  {summary.role}
+                                  {summary.sponsorType ? ` (${summary.sponsorType})` : ''} · {summary.location}
+                                </p>
+                              </div>
+                              <span className="rounded-md bg-[#F5F8F3] px-2 py-0.5 font-mono text-[11px] font-bold text-[#116B32]">
+                                {summary.totalActions} actions
+                              </span>
+                            </div>
+                            <div className="mt-2.5 flex flex-wrap gap-2 text-[11px] text-[#243629]">
+                              {summary.metrics.map((m) => (
+                                <span key={m.label} className="rounded-md bg-[#F5F8F3] px-2 py-0.5">
+                                  {m.label}: <strong className="font-mono">{m.value}</strong>
+                                </span>
+                              ))}
+                            </div>
+                            <p className="mt-2 text-[11px] text-[#718071]">
+                              Status: <strong>{summary.verificationStatus}</strong> · Wallet:{' '}
+                              {summary.walletStatus} ({summary.walletConfirmedSats.toLocaleString('en-US')} sats)
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-3 lg:col-span-7">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#718071]">
+                    Recorded Activity Stream ({roleActivityOverview.events.length})
+                  </h3>
+                  {roleActivityOverview.events.length === 0 ? (
+                    <p className="rounded-xl bg-[#F5F8F3] p-4 text-xs text-[#718071]">
+                      No recorded platform activity entries match the selected filter yet.
+                    </p>
+                  ) : (
+                    <div className="max-h-[540px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+                      {roleActivityOverview.events.map((ev) => (
+                        <div key={ev.id} className="p-3.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-[#EAF6EC] px-2 py-0.5 font-bold text-[#116B32]">
+                                {ev.actorRole}
+                              </span>
+                              <span className="font-bold text-[#243629]">{ev.actorName}</span>
+                              <span className="text-[#718071]">· {ev.category}</span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#718071]">
+                              {(ev.timestamp || '').slice(0, 19).replace('T', ' ')}
+                            </span>
+                          </div>
+                          <p className="mt-1 font-semibold text-[#243629]">{ev.title}</p>
+                          <p className="mt-0.5 text-[#718071]">{ev.detail}</p>
+                          <p className="mt-1 font-mono text-[11px] font-semibold text-[#116B32]">
+                            Status: {ev.status}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1146,12 +1418,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeTab === 'Bitcoin Wallets & Archive' && (
           <div className="space-y-6">
             <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-lg font-bold text-[#243629]">
+                    Bitcoin Network Switcher ({explorerInfo.label})
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#718071]">
+                    Switch active platform network between Testnet, Signet, and Mainnet. Esplora API:{' '}
+                    <span className="font-mono text-[#243629]">
+                      {networkStatus?.esploraUrl || explorerInfo.esploraUrl}
+                    </span>{' '}
+                    {networkStatus?.blockHeight
+                      ? `· Block #${networkStatus.blockHeight.toLocaleString('en-US')}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['testnet', 'signet', 'mainnet'] as BitcoinNetworkType[]).map((net) => (
+                    <button
+                      key={net}
+                      type="button"
+                      disabled={switchingNetwork || currentNetwork === net}
+                      onClick={() => void handleNetworkChange(net)}
+                      className={`rounded-xl px-4 py-2 font-mono text-xs font-bold uppercase transition-colors ${
+                        currentNetwork === net
+                          ? net === 'mainnet'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-[#159B42] text-white'
+                          : 'border border-slate-300 bg-white text-[#243629] hover:bg-[#F5F8F3] disabled:opacity-50'
+                      }`}
+                    >
+                      {switchingNetwork && currentNetwork !== net ? 'Switching...' : net}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {currentNetwork === 'mainnet' && (
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-950">
+                  Mainnet Active: Live Bitcoin addresses ({explorerInfo.addressPrefixHint}) and Mempool Mainnet verification are active.
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck className="h-5 w-5 text-[#159B42]" />
                   <div>
                     <h3 className="text-lg font-bold text-[#243629]">
-                      Bitcoin &amp; Lightning Wallet Monitoring ({networkStatus?.network || 'testnet'})
+                      Bitcoin &amp; Lightning Wallet Monitoring ({currentNetwork})
                     </h3>
                     <p className="text-xs text-[#718071]">
                       Read-only compliance &amp; ledger audit view. Private keys are never
@@ -1190,11 +1505,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td className="py-2.5 px-3 font-mono text-[11px]">
                           {w.walletAddress ? (
                             <a
-                              href={
-                                w.network === 'mainnet'
-                                  ? `https://mempool.space/address/${w.walletAddress}`
-                                  : `https://mempool.space/testnet/address/${w.walletAddress}`
-                              }
+                              href={`${getBitcoinNetworkExplorerInfo(w.network).explorerBaseUrl}/address/${w.walletAddress}`}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 text-[#159B42] hover:underline"

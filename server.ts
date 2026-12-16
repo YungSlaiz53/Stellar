@@ -1,11 +1,9 @@
+import 'dotenv/config';
 import path from 'node:path';
-import dotenv from 'dotenv';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { createFarmFundApiApp } from './appFactory';
 import { getBitcoinConfig } from './bitcoinService';
-
-dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
 

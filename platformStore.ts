@@ -51,6 +51,7 @@ import {
   evaluateAcceptanceFeeTransition,
   evaluateProfileUpdatePermissions,
   evaluateWorkerPaymentTransition,
+  normalizeBitcoinNetworkSelection,
   validateRegistrationPayload,
   validateSupportRequestDraft,
   validateWorkerRequestDraft,
@@ -77,6 +78,7 @@ import {
   rateLimitMiddleware,
   requireAuth,
   saveBitcoinVaultState,
+  setRuntimeBitcoinNetwork,
   signAuthToken,
   verifyTxHashOnEsplora,
 } from './bitcoinService';
@@ -195,6 +197,11 @@ function loadPlatformState(): PlatformDatabaseState {
       const merged: PlatformDatabaseState = {
         ...empty,
         ...parsed,
+        platformSettings: {
+          ...empty.platformSettings,
+          ...(parsed.platformSettings || {}),
+          bitcoinNetwork: getBitcoinConfig().network,
+        },
         academyLessons:
           parsed.academyLessons && parsed.academyLessons.length > 0
             ? parsed.academyLessons
@@ -267,6 +274,8 @@ export function ensureDevUserRecord(params: {
 }) {
   const nowIso = new Date().toISOString();
   if (platformState.users[params.userId]) {
+    platformState.users[params.userId].accountCode = params.accountCode;
+    platformState.users[params.userId].fullName = params.displayName;
     platformState.users[params.userId].mustChangePasswordOnFirstLogin =
       params.mustChangePasswordOnFirstLogin;
     platformState.users[params.userId].updatedAt = nowIso;
@@ -650,7 +659,10 @@ function buildRoleScopedSnapshot(userId: string, role: UserRole) {
             const m = platformState.merchants.find((bm) => bm.merchantId === r.merchantId);
             return r.payerUserId === userId || m?.ownerUserId === userId;
           }),
-    platformSettings: platformState.platformSettings,
+    platformSettings: {
+      ...platformState.platformSettings,
+      bitcoinNetwork: getBitcoinConfig().network,
+    },
   };
 }
 
@@ -2704,6 +2716,58 @@ export function registerPlatformRoutes(app: Express, hooks?: PlatformStellarHook
     savePlatformState();
     res.json({ dispute, snapshot: buildRoleScopedSnapshot(adminUser.id, 'Admin') });
   });
+
+  app.post(
+    '/api/admin/bitcoin/network',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const adminId = req.auth!.userId;
+      const adminUser = platformState.users[adminId];
+      if (req.auth!.role !== 'Admin' || !adminUser || adminUser.role !== 'Admin') {
+        res.status(403).json({
+          error: 'Only authorised Administrators can change the active Bitcoin network.',
+        });
+        return;
+      }
+
+      const requestedNetwork = normalizeBitcoinNetworkSelection(
+        (req.body as { network?: string })?.network || ''
+      );
+      if (!requestedNetwork) {
+        res.status(400).json({
+          error: 'Invalid Bitcoin network. Choose "testnet", "signet", or "mainnet".',
+        });
+        return;
+      }
+
+      const previousNetwork = getBitcoinConfig().network;
+      const networkStatus = await setRuntimeBitcoinNetwork(requestedNetwork, adminUser.id);
+      const nowIso = new Date().toISOString();
+      platformState.platformSettings = {
+        ...platformState.platformSettings,
+        bitcoinNetwork: requestedNetwork,
+        updatedBy: adminUser.fullName,
+        updatedAt: nowIso,
+      };
+
+      pushAdminAudit({
+        actorId: adminUser.id,
+        actorName: adminUser.fullName,
+        actorRole: 'Admin',
+        action: `BITCOIN_NETWORK_${requestedNetwork.toUpperCase()}`,
+        targetCollection: 'platformSettings',
+        targetId: 'default',
+        summary: `${adminUser.fullName} changed the active Bitcoin network from ${previousNetwork} to ${requestedNetwork}.`,
+      });
+
+      savePlatformState();
+      res.json({
+        networkStatus,
+        platformSettings: platformState.platformSettings,
+        snapshot: buildRoleScopedSnapshot(adminUser.id, 'Admin'),
+      });
+    }
+  );
 
   // ============================================================================
   // 11. ACCEPTANCE FEE ESCROW (ANTI-ABSCONDING BOND FOR WORKERS & FARMERS)

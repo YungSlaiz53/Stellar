@@ -1,16 +1,20 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import { getStorage, type FirebaseStorage } from 'firebase/storage';
+import { resolveViteFirebaseConfig } from './utils/firebaseEnv';
 
 export const GMAIL_SCOPES = [
   'https://mail.google.com/',
@@ -29,39 +33,47 @@ export const GMAIL_SCOPES = [
   'https://www.googleapis.com/auth/gmail.settings.sharing',
 ] as const;
 
-const env =
-  typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env
+const viteEnv: Record<string, string | undefined> =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as { env?: Record<string, string | undefined> }).env
     ? (import.meta as { env: Record<string, string | undefined> }).env
     : {};
 
-const resolvedFirebaseConfig = {
-  apiKey: firebaseConfig.apiKey || env.VITE_FIREBASE_API_KEY || '',
-  authDomain: firebaseConfig.authDomain || env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: firebaseConfig.projectId || env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: firebaseConfig.storageBucket || env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId:
-    firebaseConfig.messagingSenderId || env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: firebaseConfig.appId || env.VITE_FIREBASE_APP_ID || '',
+const resolvedEnv = resolveViteFirebaseConfig(viteEnv);
+
+export const FIREBASE_PROJECT_ID = resolvedEnv.projectId;
+export const FIREBASE_OAUTH_CLIENT_ID = viteEnv.VITE_GOOGLE_OAUTH_CLIENT_ID || '';
+
+export const firebaseConfigStatus = {
+  configured: resolvedEnv.config !== null,
+  missingVars: resolvedEnv.missingVars,
+  projectId: resolvedEnv.projectId,
 };
 
-const app = initializeApp(resolvedFirebaseConfig);
-const envDatabaseId =
-  env.VITE_FIREBASE_DATABASE_ID && env.VITE_FIREBASE_DATABASE_ID !== '(default)'
-    ? env.VITE_FIREBASE_DATABASE_ID
-    : '';
-const firestoreDatabaseId =
-  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  envDatabaseId ||
-  'ai-studio-80d1c3f0-11ec-4bbc-b2e1-edce4beda9e0';
+let app: FirebaseApp | null = null;
+if (resolvedEnv.config) {
+  app = getApps().length > 0 ? getApp() : initializeApp(resolvedEnv.config);
+} else if (typeof console !== 'undefined') {
+  console.error(
+    `FarmFund Firebase configuration incomplete. Missing environment variables: ${resolvedEnv.missingVars.join(', ')}`
+  );
+}
 
-export const FIREBASE_PROJECT_ID = resolvedFirebaseConfig.projectId;
-export const FIREBASE_OAUTH_CLIENT_ID =
-  (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
+export const firebaseApp: FirebaseApp | null = app;
+export const db: Firestore | null = app
+  ? resolvedEnv.databaseId
+    ? getFirestore(app, resolvedEnv.databaseId)
+    : getFirestore(app)
+  : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
+export const storage: FirebaseStorage | null = app ? getStorage(app) : null;
 
-export const db = getFirestore(app, firestoreDatabaseId);
-export const auth = getAuth(app);
+const persistenceReadyPromise: Promise<void> =
+  auth && typeof window !== 'undefined'
+    ? setPersistence(auth, browserLocalPersistence).catch(() => undefined)
+    : Promise.resolve();
+
 export const googleProvider = new GoogleAuthProvider();
-
 for (const scope of GMAIL_SCOPES) {
   googleProvider.addScope(scope);
 }
@@ -79,6 +91,7 @@ export interface FirebaseAuthDiagnostic {
   userMessage: string;
   isDomainBlocked: boolean;
   isPopupBlocked: boolean;
+  isConfigurationNotFound?: boolean;
   currentHost: string;
   currentOrigin: string;
 }
@@ -93,18 +106,35 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthDiagnostic 
   const rawMessage = error instanceof Error ? error.message : String(error || '');
   const combined = `${rawCode} ${rawMessage}`.toLowerCase();
 
+  const isConfigurationNotFound =
+    combined.includes('configuration-not-found') ||
+    combined.includes('configuration_not_found');
+
   const isDomainBlocked =
-    combined.includes('unauthorized-domain') ||
-    combined.includes('origin_mismatch') ||
-    combined.includes('redirect_uri_mismatch') ||
-    combined.includes('access_blocked') ||
-    combined.includes('app_not_authorized') ||
-    combined.includes('domain');
+    !isConfigurationNotFound &&
+    (combined.includes('unauthorized-domain') ||
+      combined.includes('origin_mismatch') ||
+      combined.includes('redirect_uri_mismatch') ||
+      combined.includes('access_blocked') ||
+      combined.includes('app_not_authorized'));
 
   const isPopupBlocked =
     combined.includes('popup-blocked') ||
     combined.includes('cancelled-popup-request') ||
     combined.includes('operation-not-supported-in-this-environment');
+
+  if (isConfigurationNotFound) {
+    const projectLabel = FIREBASE_PROJECT_ID || 'your FarmFund Firebase project';
+    return {
+      code: rawCode || 'auth/configuration-not-found',
+      userMessage: `Firebase Authentication is not yet enabled on project "${projectLabel}" (auth/configuration-not-found). Open Firebase Console -> ${projectLabel} -> Authentication -> Get started, enable Google (and Email/Password if used), and add "${currentHost || 'your app domain'}" under Settings -> Authorized domains.`,
+      isDomainBlocked: false,
+      isPopupBlocked: false,
+      isConfigurationNotFound: true,
+      currentHost,
+      currentOrigin,
+    };
+  }
 
   if (isDomainBlocked) {
     return {
@@ -129,21 +159,11 @@ export function formatFirebaseAuthError(error: unknown): FirebaseAuthDiagnostic 
     };
   }
 
-  if (combined.includes('configuration-not-found')) {
-    return {
-      code: rawCode || 'auth/configuration-not-found',
-      userMessage: `Firebase Authentication is not configured for project "${FIREBASE_PROJECT_ID}". Enable Authentication and the Google Sign-In provider in Firebase Console.`,
-      isDomainBlocked: false,
-      isPopupBlocked: false,
-      currentHost,
-      currentOrigin,
-    };
-  }
-
   if (combined.includes('popup-closed-by-user')) {
     return {
       code: rawCode,
-      userMessage: 'Google Sign-In was closed before finishing. Click "Sign in with Google" to try again.',
+      userMessage:
+        'Google Sign-In was closed before finishing. Click "Sign in with Google" to try again.',
       isDomainBlocked: false,
       isPopupBlocked: false,
       currentHost,
@@ -195,13 +215,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -213,17 +233,27 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<void> {
+export async function testConnection(): Promise<{ ok: boolean; message?: string }> {
+  if (!db) {
+    return {
+      ok: false,
+      message: `Firebase is not initialized (${firebaseConfigStatus.missingVars.join(', ')}).`,
+    };
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    return { ok: true };
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('the client is offline')) {
+      return {
+        ok: false,
+        message: `Cloud Firestore API (firestore.googleapis.com) or the "(default)" database is not yet enabled/accessible on project "${FIREBASE_PROJECT_ID}".`,
+      };
     }
+    return { ok: true };
   }
 }
-
-testConnection();
 
 /**
  * Subscribes to Firebase Auth state changes, completes any pending OAuth redirect flow,
@@ -234,6 +264,11 @@ export function initGmailAuth(
   onAuthFailure?: () => void,
   onRedirectError?: (diag: FirebaseAuthDiagnostic) => void
 ): () => void {
+  if (!auth) {
+    if (onAuthFailure) onAuthFailure();
+    return () => {};
+  }
+
   void getRedirectResult(auth)
     .then((result) => {
       if (!result) return;
@@ -263,10 +298,21 @@ export function initGmailAuth(
   });
 }
 
+function assertFirebaseAuth(): Auth {
+  if (!auth) {
+    throw new Error(
+      `Firebase is not initialized. Missing environment variables: ${resolvedEnv.missingVars.join(', ')}`
+    );
+  }
+  return auth;
+}
+
 export async function signInWithGoogle() {
+  const firebaseAuth = assertFirebaseAuth();
   isSigningInWithGoogle = true;
   try {
-    const result = await signInWithPopup(auth, googleProvider);
+    await persistenceReadyPromise;
+    const result = await signInWithPopup(firebaseAuth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken) {
       cachedGmailAccessToken = credential.accessToken;
@@ -285,7 +331,9 @@ export async function connectGoogleGmail(): Promise<{
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken || cachedGmailAccessToken;
   if (!accessToken) {
-    throw new Error('Google sign-in completed, but no Gmail access token was returned. Please grant Gmail access in the Google popup.');
+    throw new Error(
+      'Google sign-in completed, but no Gmail access token was returned. Please grant Gmail access in the Google popup.'
+    );
   }
   cachedGmailAccessToken = accessToken;
   return {
@@ -295,7 +343,9 @@ export async function connectGoogleGmail(): Promise<{
 }
 
 export async function connectGoogleGmailWithRedirect(): Promise<void> {
-  await signInWithRedirect(auth, googleProvider);
+  const firebaseAuth = assertFirebaseAuth();
+  await persistenceReadyPromise;
+  await signInWithRedirect(firebaseAuth, googleProvider);
 }
 
 export function getGmailAccessToken(): string | null {
@@ -308,5 +358,6 @@ export function clearGmailAccessToken(): void {
 
 export async function logOutUser() {
   cachedGmailAccessToken = null;
+  if (!auth) return;
   return signOut(auth);
 }

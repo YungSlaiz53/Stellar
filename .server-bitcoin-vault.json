@@ -1,4 +1,5 @@
 {
+  "activeBitcoinNetwork": "signet",
   "custodyEntries": {},
   "wallets": {
     "dev_farmer_famer01": {
@@ -11,7 +12,7 @@
       "provider": "Hybrid (External Self-Custody Default / Opt-In Managed)",
       "lightningEnabled": true,
       "walletAddress": "",
-      "network": "testnet",
+      "network": "signet",
       "connectionStatus": "Not Connected",
       "consentAccepted": false,
       "custodyExplanation": "Connect your own WebLN / Bitcoin wallet (recommended — you keep your keys) OR explicitly opt into a FarmFund managed custody wallet.",
@@ -21,7 +22,7 @@
       "availableSats": 0,
       "esploraReachable": true,
       "createdAt": "2026-11-30T17:25:42.886Z",
-      "updatedAt": "2026-11-30T17:25:48.696Z",
+      "updatedAt": "2026-12-16T00:18:14.507Z",
       "lastVerifiedAt": "2026-11-30T17:25:42.886Z"
     },
     "dev_admin_famad01": {
@@ -34,7 +35,7 @@
       "provider": "Hybrid (External Self-Custody Default / Opt-In Managed)",
       "lightningEnabled": true,
       "walletAddress": "",
-      "network": "testnet",
+      "network": "signet",
       "connectionStatus": "Restricted (Admin Read-Only)",
       "consentAccepted": false,
       "custodyExplanation": "Administrators monitor wallets read-only and never send or custody commercial funds.",
@@ -44,14 +45,187 @@
       "availableSats": 0,
       "esploraReachable": true,
       "createdAt": "2026-11-30T17:26:21.798Z",
-      "updatedAt": "2026-11-30T17:26:21.798Z",
+      "updatedAt": "2026-12-16T00:18:14.507Z",
       "lastVerifiedAt": "2026-11-30T17:26:21.798Z"
+    },
+    "usr_worker_1797374488868_k5ac": {
+      "walletId": "ff_btc_usr_worker_1797374488868",
+      "userId": "usr_worker_1797374488868_k5ac",
+      "role": "Worker",
+      "displayName": "Chidi Okafor Test",
+      "walletType": "unconfigured",
+      "custodyModel": "external-self-custody",
+      "provider": "Hybrid (External Self-Custody Default / Opt-In Managed)",
+      "lightningEnabled": false,
+      "walletAddress": "",
+      "network": "signet",
+      "connectionStatus": "Not Connected",
+      "consentAccepted": false,
+      "custodyExplanation": "Connect your own WebLN / Bitcoin wallet (recommended — you keep your keys) OR explicitly opt into a FarmFund managed custody wallet.",
+      "confirmedSats": 0,
+      "pendingSats": 0,
+      "escrowedSats": 0,
+      "availableSats": 0,
+      "esploraReachable": true,
+      "createdAt": "2026-12-15T22:41:28.869Z",
+      "updatedAt": "2026-12-16T00:18:14.507Z",
+      "lastVerifiedAt": "2026-12-15T22:41:28.869Z"
     }
   },
   "transactions": [],
   "supportEscrows": [],
   "workerEscrows": [],
   "auditLogs": [
+    {
+      "logId": "baud_1797380294507_ekjy5",
+      "actorId": "dev_admin_famad01",
+      "action": "BITCOIN_NETWORK_SWITCHED (testnet -> signet)",
+      "targetUserId": "platform",
+      "walletId": "PLATFORM_NETWORK",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:18:14.507Z",
+      "result": "Active Bitcoin network switched from testnet to signet"
+    },
+    {
+      "logId": "baud_1797380294360_3s8ms",
+      "actorId": "dev_admin_famad01",
+      "action": "BITCOIN_NETWORK_SWITCHED (mainnet -> testnet)",
+      "targetUserId": "platform",
+      "walletId": "PLATFORM_NETWORK",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:18:14.360Z",
+      "result": "Active Bitcoin network switched from mainnet to testnet"
+    },
+    {
+      "logId": "baud_1797380292842_63dj7",
+      "actorId": "dev_admin_famad01",
+      "action": "BITCOIN_NETWORK_SWITCHED (signet -> mainnet)",
+      "targetUserId": "platform",
+      "walletId": "PLATFORM_NETWORK",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:18:12.842Z",
+      "result": "Active Bitcoin network switched from signet to mainnet"
+    },
+    {
+      "logId": "baud_1797380290828_ktngi",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:18:10.828Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797380240342_akp4q",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:17:20.342Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797379756531_8q6wi",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:09:16.531Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797379733382_5ltui",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:08:53.382Z",
+      "result": "Invalid credentials"
+    },
+    {
+      "logId": "baud_1797379733358_5y1uq",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:08:53.358Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797379733309_hw9vc",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_SUCCESS (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "ff_btc_dev_admin_famad01",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:08:53.309Z",
+      "result": "Authenticated"
+    },
+    {
+      "logId": "baud_1797379677560_vqiq7",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:07:57.560Z",
+      "result": "Invalid credentials"
+    },
+    {
+      "logId": "baud_1797379677505_y8isy",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FARM ADD)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:07:57.505Z",
+      "result": "Invalid credentials"
+    },
+    {
+      "logId": "baud_1797379555115_tne0f",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-16T00:05:55.115Z",
+      "result": "Invalid credentials"
+    },
+    {
+      "logId": "baud_1797374561522_e5i4p",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-15T22:42:41.522Z",
+      "result": "Invalid credentials"
+    },
+    {
+      "logId": "baud_1797374535190_vdkxm",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-15T22:42:15.190Z",
+      "result": "Invalid credentials"
+    },
+    {
+      "logId": "baud_1797374511426_gxhac",
+      "actorId": "dev_admin_famad01",
+      "action": "DEV_LOGIN_FAILED (FAMAD01)",
+      "targetUserId": "dev_admin_famad01",
+      "walletId": "N/A",
+      "transactionReference": "N/A",
+      "timestamp": "2026-12-15T22:41:51.426Z",
+      "result": "Invalid credentials"
+    },
     {
       "logId": "baud_1797198092845_disvc",
       "actorId": "dev_admin_famad01",
@@ -145,12 +319,12 @@
   ],
   "idempotencyKeys": {},
   "devAccounts": {
-    "FAMAD01": {
-      "code": "FAMAD01",
+    "FARM ADD": {
+      "code": "Farm Add",
       "userId": "dev_admin_famad01",
       "role": "Admin",
-      "displayName": "FarmFund Chief Administrator (FAMAD01)",
-      "email": "admin.famad01@farmfund.ng",
+      "displayName": "FarmFund Chief Administrator (Farm Add)",
+      "email": "admin.farmadd@farmfund.ng",
       "passwordHash": "1581cf1eaa0e701980e6dccb4942463e38884b75ab2a45e3293b354f0320749d",
       "mustChangePasswordOnFirstLogin": false
     },

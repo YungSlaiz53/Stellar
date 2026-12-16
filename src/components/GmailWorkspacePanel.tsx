@@ -656,6 +656,28 @@ export const GmailWorkspacePanel: React.FC<GmailWorkspacePanelProps> = ({
               )}
             </div>
 
+            {authDiagnostic?.isConfigurationNotFound && (
+              <div className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-left text-xs text-red-950">
+                <div className="flex items-center gap-2 font-bold text-red-900">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Firebase Authentication Not Enabled in Console</span>
+                </div>
+                <p className="mt-1.5 leading-relaxed">
+                  Project{' '}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold">
+                    {FIREBASE_PROJECT_ID || 'farmfund-1e9cb'}
+                  </code>{' '}
+                  returned <strong>auth/configuration-not-found</strong>. Open{' '}
+                  <strong>Firebase Console → Authentication → Get started</strong>, enable the{' '}
+                  <strong>Google</strong> sign-in provider, and add{' '}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold">
+                    {authDiagnostic.currentHost}
+                  </code>{' '}
+                  under <strong>Settings → Authorized domains</strong>.
+                </p>
+              </div>
+            )}
+
             {authDiagnostic?.isDomainBlocked && (
               <div className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-left text-xs text-amber-950">
                 <div className="flex items-center gap-2 font-bold text-amber-900">

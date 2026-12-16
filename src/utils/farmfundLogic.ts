@@ -1,16 +1,26 @@
 import {
   AcceptanceFeeRecord,
+  BitcoinNetworkType,
+  BitcoinTransactionRecord,
+  BitcoinWalletRecord,
+  MarketplaceOrder,
   PlatformUser,
+  ProduceListing,
   ProfileVerificationStatus,
+  PublicUserRole,
   RegistrationPayload,
   ShareArrangementType,
   SponsorFundingAgreement,
+  SponsorOffer,
   StellarNetworkType,
   SupervisionAssignment,
+  SupervisionReport,
   SupervisionRequest,
   SupportFundingAgreementRecord,
   SupportRequest,
   UserRole,
+  WorkerAgreement,
+  WorkerApplication,
   WorkerPayment,
   WorkerPaymentAgreementRecord,
   WorkerPaymentBasis,
@@ -932,6 +942,500 @@ export function evaluateAcceptanceFeeTransition(params: {
       abscondedReason: reason?.trim() || record.abscondedReason,
       updatedAt: timestampIso,
     },
+  };
+}
+
+export function normalizeAccountCode(raw: string): string {
+  return (raw || '').trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+export function evaluateStealthAdminTrigger(params: {
+  recentClickTimestampsMs: number[];
+  nowMs: number;
+  requiredClicks?: number;
+  windowMs?: number;
+}): { triggered: boolean; nextTimestampsMs: number[]; clickCount: number } {
+  const requiredClicks = params.requiredClicks ?? 3;
+  const windowMs = params.windowMs ?? 3000;
+  const recent = params.recentClickTimestampsMs.filter(
+    (ts) => Number.isFinite(ts) && params.nowMs - ts <= windowMs && params.nowMs >= ts
+  );
+  const next = [...recent, params.nowMs];
+  if (next.length >= requiredClicks) {
+    return {
+      triggered: true,
+      nextTimestampsMs: [],
+      clickCount: requiredClicks,
+    };
+  }
+  return {
+    triggered: false,
+    nextTimestampsMs: next,
+    clickCount: next.length,
+  };
+}
+
+export function normalizeBitcoinNetworkSelection(raw: string): BitcoinNetworkType | null {
+  const clean = (raw || '').trim().toLowerCase();
+  if (clean === 'testnet' || clean === 'signet' || clean === 'mainnet') {
+    return clean;
+  }
+  return null;
+}
+
+export function getBitcoinNetworkExplorerInfo(network: BitcoinNetworkType): {
+  network: BitcoinNetworkType;
+  label: string;
+  esploraUrl: string;
+  explorerBaseUrl: string;
+  addressPrefixHint: string;
+  isProductionMainnet: boolean;
+} {
+  if (network === 'mainnet') {
+    return {
+      network: 'mainnet',
+      label: 'Bitcoin Mainnet',
+      esploraUrl: 'https://mempool.space/api',
+      explorerBaseUrl: 'https://mempool.space',
+      addressPrefixHint: 'bc1q... / 1... / 3...',
+      isProductionMainnet: true,
+    };
+  }
+  if (network === 'signet') {
+    return {
+      network: 'signet',
+      label: 'Bitcoin Signet',
+      esploraUrl: 'https://mempool.space/signet/api',
+      explorerBaseUrl: 'https://mempool.space/signet',
+      addressPrefixHint: 'tb1q... (Signet)',
+      isProductionMainnet: false,
+    };
+  }
+  return {
+    network: 'testnet',
+    label: 'Bitcoin Testnet',
+    esploraUrl: 'https://mempool.space/testnet/api',
+    explorerBaseUrl: 'https://mempool.space/testnet',
+    addressPrefixHint: 'tb1q... / m... / n...',
+    isProductionMainnet: false,
+  };
+}
+
+export interface AdminUserActivitySummary {
+  userId: string;
+  fullName: string;
+  email: string;
+  role: PublicUserRole;
+  sponsorType?: 'individual' | 'organisation';
+  verificationStatus: ProfileVerificationStatus;
+  location: string;
+  totalActions: number;
+  metrics: { label: string; value: number }[];
+  latestActivityAt: string;
+  walletStatus: string;
+  walletConfirmedSats: number;
+}
+
+export interface AdminRoleActivityEvent {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: PublicUserRole;
+  category:
+    | 'Support Request'
+    | 'Sponsor Offer'
+    | 'Support Agreement'
+    | 'Worker Job'
+    | 'Job Application'
+    | 'Work Agreement'
+    | 'Worker Wage'
+    | 'Supervision'
+    | 'Supervision Report'
+    | 'Marketplace'
+    | 'Acceptance Bond'
+    | 'Bitcoin Tx';
+  title: string;
+  detail: string;
+  status: string;
+  timestamp: string;
+}
+
+export interface AdminRoleActivityOverview {
+  roleCounts: Record<PublicUserRole, { accounts: number; actions: number }>;
+  userSummaries: AdminUserActivitySummary[];
+  events: AdminRoleActivityEvent[];
+}
+
+export function buildAdminRoleActivityOverview(params: {
+  users: PlatformUser[];
+  supportRequests: SupportRequest[];
+  sponsorOffers: SponsorOffer[];
+  workerRequests: WorkerRequest[];
+  workerApplications: WorkerApplication[];
+  sponsorAgreements: SponsorFundingAgreement[];
+  workerAgreements?: WorkerAgreement[];
+  workerPayments: WorkerPayment[];
+  supervisionRequests: SupervisionRequest[];
+  supervisionAssignments: SupervisionAssignment[];
+  supervisionReports: SupervisionReport[];
+  produceListings?: ProduceListing[];
+  marketplaceOrders?: MarketplaceOrder[];
+  acceptanceFees?: AcceptanceFeeRecord[];
+  btcWallets?: BitcoinWalletRecord[];
+  btcTxs?: BitcoinTransactionRecord[];
+  roleFilter?: 'All' | PublicUserRole;
+  searchQuery?: string;
+  selectedUserId?: string;
+}): AdminRoleActivityOverview {
+  const publicUsers = params.users.filter(
+    (u): u is PlatformUser & { role: PublicUserRole } =>
+      u.role === 'Farmer' || u.role === 'Sponsor' || u.role === 'Supervisor' || u.role === 'Worker'
+  );
+  const roleByUserId = new Map<string, PublicUserRole>();
+  const nameByUserId = new Map<string, string>();
+  for (const u of publicUsers) {
+    roleByUserId.set(u.id, u.role);
+    nameByUserId.set(u.id, u.fullName);
+  }
+
+  const allEvents: AdminRoleActivityEvent[] = [];
+
+  for (const sr of params.supportRequests) {
+    allEvents.push({
+      id: `act_sr_${sr.id}`,
+      actorId: sr.farmerId,
+      actorName: sr.farmerName,
+      actorRole: 'Farmer',
+      category: 'Support Request',
+      title: sr.title,
+      detail: `${sr.farmName} · ${sr.assistanceType} · ₦${sr.fundingAmount.toLocaleString('en-NG')} (${sr.preferredShareModel})`,
+      status: sr.status,
+      timestamp: sr.updatedAt || sr.createdAt,
+    });
+  }
+
+  for (const offer of params.sponsorOffers) {
+    allEvents.push({
+      id: `act_offer_${offer.id}`,
+      actorId: offer.sponsorId,
+      actorName: offer.sponsorName,
+      actorRole: 'Sponsor',
+      category: 'Sponsor Offer',
+      title: offer.title,
+      detail: `Offered to ${offer.farmerName} · ${offer.fundingOrMaterialContribution} (${offer.shareType})`,
+      status: offer.status,
+      timestamp: offer.updatedAt || offer.createdAt,
+    });
+  }
+
+  for (const agr of params.sponsorAgreements) {
+    allEvents.push({
+      id: `act_agr_sp_${agr.id}`,
+      actorId: agr.sponsorId,
+      actorName: agr.sponsorName,
+      actorRole: 'Sponsor',
+      category: 'Support Agreement',
+      title: agr.requestTitle,
+      detail: `Sponsor agreement with ${agr.farmerName} · ${agr.sponsorContribution}`,
+      status: agr.status,
+      timestamp: agr.updatedAt || agr.createdAt,
+    });
+    allEvents.push({
+      id: `act_agr_fm_${agr.id}`,
+      actorId: agr.farmerId,
+      actorName: agr.farmerName,
+      actorRole: 'Farmer',
+      category: 'Support Agreement',
+      title: agr.requestTitle,
+      detail: `Farmer support agreement with ${agr.sponsorName} · ${agr.shareType}`,
+      status: agr.status,
+      timestamp: agr.updatedAt || agr.createdAt,
+    });
+  }
+
+  for (const wreq of params.workerRequests) {
+    const actorRole: PublicUserRole = wreq.hirerRole === 'Sponsor' ? 'Sponsor' : 'Farmer';
+    allEvents.push({
+      id: `act_wreq_${wreq.id}`,
+      actorId: wreq.hirerId || wreq.farmerId,
+      actorName: wreq.hirerName,
+      actorRole,
+      category: 'Worker Job',
+      title: wreq.jobTitle,
+      detail: `${wreq.workCategory} · ${wreq.location} · ₦${wreq.paymentAmountNaira.toLocaleString('en-NG')} (${wreq.workersHired}/${wreq.workersNeeded} hired)`,
+      status: wreq.status,
+      timestamp: wreq.updatedAt || wreq.createdAt,
+    });
+  }
+
+  for (const app of params.workerApplications) {
+    allEvents.push({
+      id: `act_wapp_${app.id}`,
+      actorId: app.workerId,
+      actorName: app.workerName,
+      actorRole: 'Worker',
+      category: 'Job Application',
+      title: app.jobTitle,
+      detail: `Applied to ${app.hirerName} (${app.hirerRole}) · Proposed ₦${app.proposedWageNaira.toLocaleString('en-NG')}`,
+      status: app.status,
+      timestamp: app.updatedAt || app.createdAt,
+    });
+  }
+
+  for (const wagr of params.workerAgreements || []) {
+    allEvents.push({
+      id: `act_wagr_${wagr.id}`,
+      actorId: wagr.workerId,
+      actorName: wagr.workerName,
+      actorRole: 'Worker',
+      category: 'Work Agreement',
+      title: wagr.jobTitle,
+      detail: `Work agreement with ${wagr.hirerName || wagr.farmerName} · ₦${wagr.agreedWageNaira.toLocaleString('en-NG')}`,
+      status: wagr.status,
+      timestamp: wagr.updatedAt || wagr.createdAt,
+    });
+  }
+
+  for (const pay of params.workerPayments) {
+    allEvents.push({
+      id: `act_pay_wk_${pay.id}`,
+      actorId: pay.workerId,
+      actorName: pay.workerName,
+      actorRole: 'Worker',
+      category: 'Worker Wage',
+      title: `Wage: ${pay.jobTitle}`,
+      detail: `₦${pay.amountNaira.toLocaleString('en-NG')} from ${pay.hirerName || pay.farmerName} (0% deduction)`,
+      status: pay.status,
+      timestamp: pay.paidAt || pay.createdAt,
+    });
+  }
+
+  for (const supReq of params.supervisionRequests) {
+    allEvents.push({
+      id: `act_supreq_${supReq.id}`,
+      actorId: supReq.invitedSupervisorId,
+      actorName: supReq.invitedSupervisorName,
+      actorRole: 'Supervisor',
+      category: 'Supervision',
+      title: `Supervision Invitation: ${supReq.projectTitle}`,
+      detail: `Requested by ${supReq.requestedByName} (${supReq.requestedByRole})`,
+      status: supReq.status,
+      timestamp: supReq.updatedAt || supReq.createdAt,
+    });
+  }
+
+  for (const rep of params.supervisionReports) {
+    allEvents.push({
+      id: `act_suprep_${rep.id}`,
+      actorId: rep.supervisorId,
+      actorName: rep.supervisorName,
+      actorRole: 'Supervisor',
+      category: 'Supervision Report',
+      title: `${rep.reportType}: ${rep.summary}`,
+      detail: rep.observations,
+      status: rep.reportType,
+      timestamp: rep.createdAt,
+    });
+  }
+
+  for (const listing of params.produceListings || []) {
+    allEvents.push({
+      id: `act_list_${listing.id}`,
+      actorId: listing.farmerId,
+      actorName: listing.farmerName,
+      actorRole: 'Farmer',
+      category: 'Marketplace',
+      title: `Produce Listing: ${listing.title}`,
+      detail: `${listing.availableQuantity} ${listing.unitLabel} · ₦${listing.priceNgn.toLocaleString('en-NG')}`,
+      status: listing.isAvailable ? 'Available' : 'Unavailable',
+      timestamp: listing.updatedAt || listing.createdAt,
+    });
+  }
+
+  for (const ord of params.marketplaceOrders || []) {
+    const buyerRole = roleByUserId.get(ord.buyerId) || 'Sponsor';
+    allEvents.push({
+      id: `act_ord_${ord.orderId}`,
+      actorId: ord.buyerId,
+      actorName: ord.buyerName,
+      actorRole: buyerRole,
+      category: 'Marketplace',
+      title: `Produce Order from ${ord.farmerName}`,
+      detail: `${ord.totalSats.toLocaleString('en-US')} sats (₦${ord.totalNgnReference.toLocaleString('en-NG')})`,
+      status: `${ord.paymentStatus} / ${ord.deliveryStatus}`,
+      timestamp: ord.updatedAt || ord.createdAt,
+    });
+  }
+
+  for (const fee of params.acceptanceFees || []) {
+    allEvents.push({
+      id: `act_fee_${fee.id}`,
+      actorId: fee.obligorId,
+      actorName: fee.obligorName,
+      actorRole: fee.obligorRole,
+      category: 'Acceptance Bond',
+      title: `Acceptance Bond: ${fee.agreementTitle}`,
+      detail: `${(fee.feeAmountSats ?? 0).toLocaleString('en-US')} sats (₦${fee.feeAmountNaira.toLocaleString('en-NG')})`,
+      status: fee.status,
+      timestamp: fee.updatedAt || fee.createdAt,
+    });
+  }
+
+  for (const tx of params.btcTxs || []) {
+    const actorRole = roleByUserId.get(tx.userId);
+    if (!actorRole) continue;
+    allEvents.push({
+      id: `act_tx_${tx.transactionId}`,
+      actorId: tx.userId,
+      actorName: nameByUserId.get(tx.userId) || tx.userId,
+      actorRole,
+      category: 'Bitcoin Tx',
+      title: `${tx.transactionType} (${tx.paymentMethod.toUpperCase()})`,
+      detail: `${tx.amountSats.toLocaleString('en-US')} sats on ${tx.network}${tx.recipientName ? ` → ${tx.recipientName}` : ''}`,
+      status: tx.paymentStatus,
+      timestamp: tx.confirmedAt || tx.createdAt,
+    });
+  }
+
+  allEvents.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+
+  const roleCounts: AdminRoleActivityOverview['roleCounts'] = {
+    Farmer: { accounts: 0, actions: 0 },
+    Sponsor: { accounts: 0, actions: 0 },
+    Supervisor: { accounts: 0, actions: 0 },
+    Worker: { accounts: 0, actions: 0 },
+  };
+  for (const u of publicUsers) {
+    roleCounts[u.role].accounts += 1;
+  }
+  for (const ev of allEvents) {
+    roleCounts[ev.actorRole].actions += 1;
+  }
+
+  const walletByUser = new Map<string, BitcoinWalletRecord>();
+  for (const w of params.btcWallets || []) {
+    walletByUser.set(w.userId, w);
+  }
+
+  const query = (params.searchQuery || '').trim().toLowerCase();
+  const roleFilter = params.roleFilter || 'All';
+
+  const allUserSummaries: AdminUserActivitySummary[] = publicUsers.map((u) => {
+    const userEvents = allEvents.filter((e) => e.actorId === u.id);
+    const wallet = walletByUser.get(u.id);
+    const metrics: { label: string; value: number }[] =
+      u.role === 'Farmer'
+        ? [
+            {
+              label: 'Support Reqs',
+              value: params.supportRequests.filter((r) => r.farmerId === u.id).length,
+            },
+            {
+              label: 'Agreements',
+              value: params.sponsorAgreements.filter((a) => a.farmerId === u.id).length,
+            },
+            {
+              label: 'Jobs Posted',
+              value: params.workerRequests.filter((w) => w.farmerId === u.id || w.hirerId === u.id).length,
+            },
+            {
+              label: 'Produce',
+              value: (params.produceListings || []).filter((l) => l.farmerId === u.id).length,
+            },
+          ]
+        : u.role === 'Sponsor'
+          ? [
+              {
+                label: 'Offers Sent',
+                value: params.sponsorOffers.filter((o) => o.sponsorId === u.id).length,
+              },
+              {
+                label: 'Agreements',
+                value: params.sponsorAgreements.filter((a) => a.sponsorId === u.id).length,
+              },
+              {
+                label: 'Jobs Posted',
+                value: params.workerRequests.filter((w) => w.hirerId === u.id).length,
+              },
+              {
+                label: 'BTC Txs',
+                value: (params.btcTxs || []).filter((t) => t.userId === u.id).length,
+              },
+            ]
+          : u.role === 'Supervisor'
+            ? [
+                {
+                  label: 'Invitations',
+                  value: params.supervisionRequests.filter((r) => r.invitedSupervisorId === u.id).length,
+                },
+                {
+                  label: 'Assignments',
+                  value: params.supervisionAssignments.filter((a) => a.supervisorId === u.id).length,
+                },
+                {
+                  label: 'Reports Filed',
+                  value: params.supervisionReports.filter((r) => r.supervisorId === u.id).length,
+                },
+              ]
+            : [
+                {
+                  label: 'Applications',
+                  value: params.workerApplications.filter((a) => a.workerId === u.id).length,
+                },
+                {
+                  label: 'Agreements',
+                  value: (params.workerAgreements || []).filter((a) => a.workerId === u.id).length,
+                },
+                {
+                  label: 'Wage Records',
+                  value: params.workerPayments.filter((p) => p.workerId === u.id).length,
+                },
+              ];
+
+    return {
+      userId: u.id,
+      fullName: u.fullName,
+      email: u.email,
+      role: u.role,
+      sponsorType: u.sponsorType,
+      verificationStatus: u.verificationStatus,
+      location: `${u.townOrLocation}, ${u.state}`,
+      totalActions: userEvents.length,
+      metrics,
+      latestActivityAt: userEvents[0]?.timestamp || u.updatedAt || u.createdAt,
+      walletStatus: wallet?.connectionStatus || 'Not Connected',
+      walletConfirmedSats: wallet?.confirmedSats || 0,
+    };
+  });
+
+  const userSummaries = allUserSummaries
+    .filter((s) => (roleFilter === 'All' ? true : s.role === roleFilter))
+    .filter((s) =>
+      !query
+        ? true
+        : s.fullName.toLowerCase().includes(query) ||
+          s.email.toLowerCase().includes(query) ||
+          s.location.toLowerCase().includes(query) ||
+          s.role.toLowerCase().includes(query)
+    )
+    .sort((a, b) => b.totalActions - a.totalActions || b.latestActivityAt.localeCompare(a.latestActivityAt));
+
+  const events = allEvents
+    .filter((e) => (roleFilter === 'All' ? true : e.actorRole === roleFilter))
+    .filter((e) => (params.selectedUserId ? e.actorId === params.selectedUserId : true))
+    .filter((e) =>
+      !query
+        ? true
+        : e.actorName.toLowerCase().includes(query) ||
+          e.title.toLowerCase().includes(query) ||
+          e.detail.toLowerCase().includes(query) ||
+          e.category.toLowerCase().includes(query)
+    );
+
+  return {
+    roleCounts,
+    userSummaries,
+    events,
   };
 }
 

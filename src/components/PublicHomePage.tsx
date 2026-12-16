@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Briefcase,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { PublicUserRole } from '../types/farmfund';
 import { ASSETS } from '../data/seedData';
+import { evaluateStealthAdminTrigger } from '../utils/farmfundLogic';
 
 interface PublicSummaryStats {
   registeredWorkersCount: number;
@@ -37,6 +38,20 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
 }) => {
   const [summary, setSummary] = useState<PublicSummaryStats | null>(null);
   const [infoModal, setInfoModal] = useState<'privacy' | 'terms' | 'help' | null>(null);
+  const adminClickTimestampsRef = useRef<number[]>([]);
+
+  const handleStealthAdminClick = () => {
+    const result = evaluateStealthAdminTrigger({
+      recentClickTimestampsMs: adminClickTimestampsRef.current,
+      nowMs: Date.now(),
+      requiredClicks: 3,
+      windowMs: 3000,
+    });
+    adminClickTimestampsRef.current = result.nextTimestampsMs;
+    if (result.triggered) {
+      onOpenSignIn('admin');
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -629,7 +644,7 @@ export const PublicHomePage: React.FC<PublicHomePageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onOpenSignIn('admin')}
+              onClick={handleStealthAdminClick}
               className="inline-flex items-center text-[#718071] hover:text-[#243629]"
             >
               <span>@hosted_by_us</span>

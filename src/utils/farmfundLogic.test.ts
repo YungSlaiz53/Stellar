@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   acceptSponsorAgreementParty,
+  buildAdminRoleActivityOverview,
   calculateAcceptanceFee,
   calculateSponsorThirtyPercentShare,
   calculateWorkerWageSummary,
@@ -12,9 +13,13 @@ import {
   computeUsdcFromNaira,
   evaluateAcceptanceFeeTransition,
   evaluateProfileUpdatePermissions,
+  evaluateStealthAdminTrigger,
   evaluateWorkerPaymentTransition,
+  getBitcoinNetworkExplorerInfo,
   isAllowedPublicRegistrationRole,
   isValidStellarPublicAddress,
+  normalizeAccountCode,
+  normalizeBitcoinNetworkSelection,
   OFFICIAL_STELLAR_USDC_CONFIG,
   validateOfficialStellarAsset,
   validateRegistrationPayload,
@@ -467,5 +472,156 @@ test('Acceptance Fee calculation & anti-absconding state machine work accurately
   });
   assert.equal(refunded.allowed, true);
   assert.equal(refunded.nextRecord.status, 'Refunded');
+});
+
+test('normalizeAccountCode normalizes Farm Add spacing and casing while preserving standard codes', () => {
+  assert.equal(normalizeAccountCode('Farm Add'), 'FARM ADD');
+  assert.equal(normalizeAccountCode('  farm   add '), 'FARM ADD');
+  assert.equal(normalizeAccountCode('work01'), 'WORK01');
+  assert.equal(normalizeAccountCode(''), '');
+});
+
+test('evaluateStealthAdminTrigger requires 3 clicks within time window and resets cleanly', () => {
+  const click1 = evaluateStealthAdminTrigger({ recentClickTimestampsMs: [], nowMs: 1000 });
+  assert.equal(click1.triggered, false);
+  assert.equal(click1.clickCount, 1);
+
+  const click2 = evaluateStealthAdminTrigger({
+    recentClickTimestampsMs: click1.nextTimestampsMs,
+    nowMs: 1500,
+  });
+  assert.equal(click2.triggered, false);
+  assert.equal(click2.clickCount, 2);
+
+  const click3 = evaluateStealthAdminTrigger({
+    recentClickTimestampsMs: click2.nextTimestampsMs,
+    nowMs: 2100,
+  });
+  assert.equal(click3.triggered, true);
+  assert.equal(click3.nextTimestampsMs.length, 0);
+
+  // Stale clicks outside 3000ms window expire before triggering
+  const expired = evaluateStealthAdminTrigger({
+    recentClickTimestampsMs: [1000, 1500],
+    nowMs: 6000,
+  });
+  assert.equal(expired.triggered, false);
+  assert.equal(expired.clickCount, 1);
+});
+
+test('Bitcoin network selection normalizes testnet, signet, mainnet and resolves Mempool endpoints', () => {
+  assert.equal(normalizeBitcoinNetworkSelection('Signet'), 'signet');
+  assert.equal(normalizeBitcoinNetworkSelection('MAINNET'), 'mainnet');
+  assert.equal(normalizeBitcoinNetworkSelection('testnet'), 'testnet');
+  assert.equal(normalizeBitcoinNetworkSelection('regtest'), null);
+
+  assert.equal(getBitcoinNetworkExplorerInfo('signet').esploraUrl, 'https://mempool.space/signet/api');
+  assert.equal(getBitcoinNetworkExplorerInfo('mainnet').esploraUrl, 'https://mempool.space/api');
+  assert.equal(getBitcoinNetworkExplorerInfo('mainnet').isProductionMainnet, true);
+  assert.equal(getBitcoinNetworkExplorerInfo('testnet').isProductionMainnet, false);
+});
+
+test('buildAdminRoleActivityOverview aggregates activities across Farmers, Sponsors, Supervisors, and Workers', () => {
+  const overview = buildAdminRoleActivityOverview({
+    users: [
+      {
+        id: 'u_farmer',
+        uid: 'u_farmer',
+        role: 'Farmer',
+        fullName: 'Ada Farm',
+        email: 'ada@farm.ng',
+        phone: '+234801',
+        country: 'Nigeria',
+        state: 'Oyo',
+        lga: 'Iseyin',
+        townOrLocation: 'Iseyin',
+        profilePicture: '',
+        governmentIdDocument: 'NIN',
+        verificationStatus: 'Verified',
+        status: 'Active',
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-02T10:00:00Z',
+      },
+      {
+        id: 'u_supv',
+        uid: 'u_supv',
+        role: 'Supervisor',
+        fullName: 'Bello Field',
+        email: 'bello@farm.ng',
+        phone: '+234802',
+        country: 'Nigeria',
+        state: 'Oyo',
+        lga: 'Ibadan',
+        townOrLocation: 'Ibadan',
+        profilePicture: '',
+        governmentIdDocument: 'NIN',
+        verificationStatus: 'Verified',
+        status: 'Active',
+        createdAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-02T10:00:00Z',
+      },
+    ],
+    supportRequests: [
+      {
+        id: 'sr_1',
+        ownerId: 'u_farmer',
+        farmerId: 'u_farmer',
+        farmerName: 'Ada Farm',
+        farmName: 'Ada Maize',
+        title: 'Seed Support',
+        farmingType: 'Crop',
+        cropOrProduceType: 'Maize',
+        location: 'Iseyin',
+        farmSize: '3ha',
+        description: 'Hybrid seeds',
+        assistanceType: 'Seeds & Fertiliser',
+        fundingAmount: 250000,
+        materialsOrEquipment: 'Hybrid maize seeds and NPK',
+        farmingPeriod: '4 months',
+        expectedHarvestDate: '2027-04-01',
+        estimatedOutput: '10t',
+        preferredShareModel: 'None (Standard Support)',
+        explicitlyAgreedThirtyPercent: false,
+        acknowledgedThirtyPercentNotice: false,
+        photographs: [],
+        supportingDocuments: [],
+        status: 'Open',
+        createdAt: '2026-12-03T10:00:00Z',
+        updatedAt: '2026-12-03T10:00:00Z',
+      },
+    ],
+    sponsorOffers: [],
+    workerRequests: [],
+    workerApplications: [],
+    sponsorAgreements: [],
+    workerPayments: [],
+    supervisionRequests: [],
+    supervisionAssignments: [],
+    supervisionReports: [
+      {
+        id: 'rep_1',
+        ownerId: 'u_supv',
+        assignmentId: 'asg_1',
+        agreementId: 'agr_1',
+        supervisorId: 'u_supv',
+        supervisorName: 'Bello Field',
+        reportType: 'Progress Inspection',
+        summary: 'Irrigation pipes inspected',
+        observations: 'All drip lines operational.',
+        recommendCompletion: false,
+        evidenceUrls: [],
+        createdAt: '2026-12-04T10:00:00Z',
+        updatedAt: '2026-12-04T10:00:00Z',
+      },
+    ],
+    roleFilter: 'Farmer',
+  });
+
+  assert.equal(overview.roleCounts.Farmer.accounts, 1);
+  assert.equal(overview.roleCounts.Farmer.actions, 1);
+  assert.equal(overview.roleCounts.Supervisor.actions, 1);
+  assert.equal(overview.userSummaries.length, 1);
+  assert.equal(overview.events.length, 1);
+  assert.equal(overview.events[0].actorRole, 'Farmer');
 });
 
